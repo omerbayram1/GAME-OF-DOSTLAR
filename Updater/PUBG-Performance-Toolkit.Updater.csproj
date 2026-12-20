@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <AssemblyName>PUBG-Performance-Toolkit.Updater</AssemblyName>
+    <AssemblyName>GameOfDOSTLAR.Updater</AssemblyName>
   </PropertyGroup>
 
 </Project>

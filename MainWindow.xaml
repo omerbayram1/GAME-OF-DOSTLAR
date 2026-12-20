@@ -5,7 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:PUBG_Performance_Toolkit"
         mc:Ignorable="d"
-        Title="PUBG Performance Toolkit"
+        Title="GameOfDOSTLAR"
         Height="760" Width="980"
         MinHeight="680" MinWidth="820"
         Background="#111827"
@@ -40,7 +40,7 @@
                         Background="#374151" Foreground="White"
                         BorderThickness="0" Cursor="Hand"/>
                 <StackPanel>
-                    <TextBlock Text="PUBG Performance Toolkit" FontSize="26" FontWeight="SemiBold"/>
+                    <TextBlock Text="GameOfDOSTLAR" FontSize="26" FontWeight="SemiBold"/>
                     <TextBlock Text="GameLoop 7.1 ve PUBG Mobile performans profili"
                                Foreground="#9CA3AF" Margin="0,4,0,0"/>
                 </StackPanel>

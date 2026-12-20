@@ -1,4 +1,4 @@
-# PUBG Performance Toolkit
+# GameOfDOSTLAR
 
 Windows companion for monitoring system resources and choosing manual,
 hardware-aware GameLoop 7.1 / PUBG Mobile settings. When GameLoop is running,
@@ -8,8 +8,8 @@ client and reports recognized PUBG Mobile installations.
 ## Download and run
 
 Download the Windows x64 ZIP from the repository's Releases page, extract both
-executables into the same folder, then run `PUBG-Performance-Toolkit.exe`.
-Keep the updater executable beside the app so future updates can be installed.
+executables into the same folder, then run `GameOfDOSTLAR.exe`.
+Keep `GameOfDOSTLAR.Updater.exe` beside the app so future updates can be installed.
 The self-contained build includes the .NET runtime; no separate runtime
 installation is needed.
 

@@ -19,13 +19,13 @@ internal sealed record ReleaseUpdate(
 internal sealed class UpdateService
 {
     private const string ReleasesApiUrl =
-        "https://api.github.com/repos/omerbayram1/gameloop-pubg/releases/latest";
+        "https://api.github.com/repos/omerbayram1/GAME-OF-DOSTLAR/releases/latest";
     private const string PackageName =
-        "PUBG-Performance-Toolkit-win-x64.zip";
+        "GameOfDOSTLAR-win-x64.zip";
     private const string ManifestName = "update-manifest.json";
     private const string UpdaterName =
-        "PUBG-Performance-Toolkit.Updater.exe";
-    private const string AppName = "PUBG-Performance-Toolkit.exe";
+        "GameOfDOSTLAR.Updater.exe";
+    private const string AppName = "GameOfDOSTLAR.exe";
     private const long MaximumPackageSizeBytes = 500L * 1024 * 1024;
 
     private static readonly HttpClient HttpClient = CreateHttpClient();
@@ -195,7 +195,7 @@ internal sealed class UpdateService
             Timeout = TimeSpan.FromMinutes(10)
         };
         client.DefaultRequestHeaders.UserAgent.Add(
-            new ProductInfoHeaderValue("PUBG-Performance-Toolkit", "1.0"));
+            new ProductInfoHeaderValue("GameOfDOSTLAR", "1.0"));
         client.DefaultRequestHeaders.Accept.Add(
             new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return client;

@@ -10,9 +10,9 @@ namespace PUBG_Performance_Toolkit.Updater;
 
 internal static class Program
 {
-    private const string AppName = "PUBG-Performance-Toolkit.exe";
+    private const string AppName = "GameOfDOSTLAR.exe";
     private const string UpdaterName =
-        "PUBG-Performance-Toolkit.Updater.exe";
+        "GameOfDOSTLAR.Updater.exe";
 
     [STAThread]
     private static int Main(string[] args) =>
@@ -72,7 +72,7 @@ internal static class Program
         {
             MessageBox.Show(
                 $"Güncelleme uygulanamadı: {ex.Message}",
-                "PUBG Performance Toolkit güncellemesi",
+                "GameOfDOSTLAR güncellemesi",
                 MessageBoxButton.OK, MessageBoxImage.Error);
             return 1;
         }

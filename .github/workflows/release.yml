@@ -27,9 +27,9 @@ jobs:
           dotnet publish PUBG-Performance-Toolkit.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -o dist/app
           dotnet publish Updater/PUBG-Performance-Toolkit.Updater.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -o dist/updater
           New-Item -ItemType Directory -Force -Path dist/package | Out-Null
-          Copy-Item dist/app/PUBG-Performance-Toolkit.exe dist/package/
-          Copy-Item dist/updater/PUBG-Performance-Toolkit.Updater.exe dist/package/
-          $package = "PUBG-Performance-Toolkit-win-x64.zip"
+          Copy-Item dist/app/GameOfDOSTLAR.exe dist/package/
+          Copy-Item dist/updater/GameOfDOSTLAR.Updater.exe dist/package/
+          $package = "GameOfDOSTLAR-win-x64.zip"
           Compress-Archive -Path dist/package/* -DestinationPath "dist/$package"
           $sha256 = (Get-FileHash "dist/$package" -Algorithm SHA256).Hash.ToLowerInvariant()
           @{
@@ -44,7 +44,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create $env:GITHUB_REF_NAME `
-            dist/PUBG-Performance-Toolkit-win-x64.zip `
+            dist/GameOfDOSTLAR-win-x64.zip `
             dist/update-manifest.json `
-            --title "PUBG Performance Toolkit $env:GITHUB_REF_NAME" `
+            --title "GameOfDOSTLAR $env:GITHUB_REF_NAME" `
             --generate-notes
