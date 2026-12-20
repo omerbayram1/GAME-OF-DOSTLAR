@@ -150,6 +150,19 @@
                             Height="36" Margin="0,8,0,0"
                             Background="#374151" Foreground="White"
                             BorderThickness="0" Cursor="Hand"/>
+                    <Button x:Name="FindGameLoopSettingsButton"
+                            Content="GameLoop ayarlarını otomatik bul"
+                            Click="FindGameLoopSettings_Click"
+                            Height="36" Margin="0,8,0,0"
+                            Background="#2563EB" Foreground="White"
+                            BorderThickness="0" Cursor="Hand"/>
+                    <ScrollViewer MaxHeight="110" Margin="0,8,0,0"
+                                  VerticalScrollBarVisibility="Auto">
+                        <TextBlock x:Name="ConfigDiscoveryText"
+                                   Text="GameLoop ayar konumları henüz taranmadı."
+                                   Foreground="#9CA3AF" FontSize="11"
+                                   TextWrapping="Wrap"/>
+                    </ScrollViewer>
                 </StackPanel>
                 <TextBlock Grid.Column="1" x:Name="GameLoopSettingsText"
                            Text="GameLoop motoru: Smart Mode; sorun olursa DirectX+ ve OpenGL+ seçeneklerini ayrı ayrı deneyin.&#10;Performans: 4 CPU çekirdeği ve 4096 MB bellekle başlayın; 8 GB toplam RAM'den azsa 2048 MB seçin.&#10;Ekran: 1280×720, DPI 160; daha yüksek çözünürlüğü sisteminiz akıcı çalışıyorsa deneyin.&#10;PUBG Mobile: Grafikler Smooth, kare hızı Extreme (60 FPS) seçeneği sunuluyorsa. Gölgeler kapalı, otomatik grafik ayarı kapalı.&#10;90/120 FPS yalnızca oyun menüsünde sunuluyor ve ekranınız destekliyorsa seçin; ısınma veya takılma olursa 60 FPS'e dönün."

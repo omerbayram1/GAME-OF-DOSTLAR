@@ -6,6 +6,9 @@ the app checks its connected Android emulator via the bundled GameLoop ADB
 client and reports recognized PUBG Mobile installations. When GameLoop is
 closed, it checks Windows uninstall records and GameLoop's cached game icons;
 cached-icon detections are labeled as potentially stale.
+At startup, it also searches known GameLoop registry and install locations for
+configuration candidates, reporting setting names without displaying stored
+values. It does not write unverified graphics/FPS settings.
 
 ## Download and run
 

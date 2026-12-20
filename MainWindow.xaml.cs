@@ -22,10 +22,12 @@ public partial class MainWindow : Window
     private readonly UserSettings _settings = new();
     private readonly UpdateService _updateService = new();
     private readonly GameLoopGameDetector _gameLoopGameDetector = new();
+    private readonly GameLoopConfigDiscovery _configDiscovery = new();
     private readonly long _totalRamMb;
     private readonly string _gpuName;
     private ReleaseUpdate? _availableUpdate;
     private bool _gameDetectionInProgress;
+    private bool _configDiscoveryInProgress;
     private PerformanceCounter? _cpuCounter;
     private PerformanceCounter? _availableRamCounter;
 
@@ -89,7 +91,68 @@ public partial class MainWindow : Window
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         await RefreshGameDetectionAsync();
+        await FindGameLoopSettingsAsync();
         await CheckForUpdatesAsync();
+    }
+
+    private async void FindGameLoopSettings_Click(
+        object sender, RoutedEventArgs e)
+    {
+        await FindGameLoopSettingsAsync();
+    }
+
+    private async Task FindGameLoopSettingsAsync()
+    {
+        if (_configDiscoveryInProgress || !IsLoaded)
+            return;
+
+        _configDiscoveryInProgress = true;
+        FindGameLoopSettingsButton.IsEnabled = false;
+        ConfigDiscoveryText.Text = "GameLoop ayar konumları taranıyor...";
+        try
+        {
+            GameLoopConfigScanResult result =
+                await Task.Run(_configDiscovery.Scan);
+            var lines = new List<string>();
+            lines.Add(result.InstallPaths.Count == 0
+                ? "GameLoop kurulum yolu bulunamadı."
+                : $"GameLoop kurulum yolu: {result.InstallPaths.Count}");
+
+            foreach (string path in result.InstallPaths.Take(3))
+                lines.Add(path);
+
+            lines.Add(result.ConfigFiles.Count == 0
+                ? "Config dosyası bulunamadı."
+                : $"Aday config dosyası: {result.ConfigFiles.Count}");
+            foreach (string path in result.ConfigFiles.Take(4))
+                lines.Add(path);
+
+            int settingCount = result.GraphicsRegistryEntries.Count
+                + result.GraphicsConfigKeys.Count;
+            lines.Add(settingCount == 0
+                ? "Grafik/FPS adı taşıyan ayar anahtarı bulunamadı; dosyalara dokunulmadı."
+                : $"Grafik/FPS ile ilişkili adlar bulundu: {settingCount}");
+            foreach (string entry in result.GraphicsRegistryEntries.Take(4))
+                lines.Add($"Kayıt: {entry}");
+            foreach (string entry in result.GraphicsConfigKeys.Take(4))
+                lines.Add($"Dosya: {entry}");
+
+            ConfigDiscoveryText.Text = string.Join(
+                Environment.NewLine, lines);
+            FooterText.Text =
+                "GameLoop ayar konumları taraması tamamlandı";
+        }
+        catch (Exception ex)
+        {
+            ConfigDiscoveryText.Text =
+                $"GameLoop ayarları taranamadı: {ex.Message}";
+            FooterText.Text = "Ayar konumu taraması başarısız";
+        }
+        finally
+        {
+            _configDiscoveryInProgress = false;
+            FindGameLoopSettingsButton.IsEnabled = true;
+        }
     }
 
     private async Task RefreshGameDetectionAsync()
