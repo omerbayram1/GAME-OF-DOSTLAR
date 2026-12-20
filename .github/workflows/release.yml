@@ -48,15 +48,26 @@ jobs:
             "dist/GameOfDOSTLAR-win-x64.zip",
             "dist/update-manifest.json"
           )
-          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          $release = gh release view $tag --repo $env:GITHUB_REPOSITORY --json isImmutable,assets
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $assets --repo $env:GITHUB_REPOSITORY --clobber
+            $release = $release | ConvertFrom-Json
+            if ($release.isImmutable) {
+              $missing = $assets | Where-Object {
+                $name = Split-Path $_ -Leaf
+                -not ($release.assets | Where-Object { $_.name -eq $name -and $_.state -eq "uploaded" })
+              }
+              if ($missing) {
+                throw "Immutable release $tag is missing required assets: $($missing -join ', '). Publish a new tag."
+              }
+              Write-Host "Immutable release $tag already has the required assets; leaving them unchanged."
+            } else {
+              gh release upload $tag $assets --repo $env:GITHUB_REPOSITORY --clobber
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
           } else {
             gh release create $tag $assets `
               --repo $env:GITHUB_REPOSITORY `
               --title "GameOfDOSTLAR $tag" `
               --generate-notes
-          }
-          if ($LASTEXITCODE -ne 0) {
-            exit $LASTEXITCODE
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
