@@ -3,7 +3,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
-    <Version>1.0.7</Version>
+    <Version>1.0.9</Version>
     <AssemblyName>GameOfDOSTLAR</AssemblyName>
     <RootNamespace>PUBG_Performance_Toolkit</RootNamespace>
     <Nullable>enable</Nullable>
@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <Compile Remove="Updater/**/*.cs" />
+    <Compile Remove="tests/**/*.cs" />
     <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="8.0.0" />
     <PackageReference Include="System.Management" Version="8.0.0" />
   </ItemGroup>

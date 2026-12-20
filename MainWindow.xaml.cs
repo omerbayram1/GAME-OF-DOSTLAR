@@ -8,6 +8,7 @@ using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Threading;
 using System.Threading.Tasks;
+using System.Threading;
 
 namespace PUBG_Performance_Toolkit;
 
@@ -30,6 +31,7 @@ public partial class MainWindow : Window
     private bool _configDiscoveryInProgress;
     private PerformanceCounter? _cpuCounter;
     private PerformanceCounter? _availableRamCounter;
+    private readonly CancellationTokenSource _windowClosed = new();
 
     public MainWindow()
     {
@@ -104,6 +106,7 @@ public partial class MainWindow : Window
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
+        RefreshBackupList();
         await RefreshGameDetectionAsync();
         await FindGameLoopSettingsAsync();
         await CheckForUpdatesAsync();
@@ -364,7 +367,8 @@ public partial class MainWindow : Window
 
             var gameLoopProcessNames = new[]
             {
-                "AndroidEmulatorEn", "aow_exe", "AndroidProcess",
+                "AndroidEmulatorEn", "AndroidEmulatorEx", "AndroidEmulator",
+                "aow_exe", "AndroidProcess",
                 "AppMarket", "GameLoop"
             };
             var processes = Process.GetProcesses();
@@ -448,6 +452,59 @@ public partial class MainWindow : Window
         }
 
         return "Algılanamadı";
+    }
+
+    private async void EnablePowerPlan_Click(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(this,
+                "Windows Yüksek performans planı seçilecek ve mevcut plan yedeklenecek. Bu, enerji tüketimini ve ısınmayı artırabilir; FPS artışı garanti değildir. Devam edilsin mi?",
+                "Güç planı", MessageBoxButton.YesNo, MessageBoxImage.Warning)
+            != MessageBoxResult.Yes)
+            return;
+
+        await ChangePowerPlanAsync(restore: false);
+    }
+
+    private async void RestorePowerPlan_Click(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(this,
+                "Daha önce kaydedilen Windows güç planı geri yüklensin mi?",
+                "Güç planını geri yükle", MessageBoxButton.YesNo,
+                MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+
+        await ChangePowerPlanAsync(restore: true);
+    }
+
+    private async Task ChangePowerPlanAsync(bool restore)
+    {
+        PowerPlanButton.IsEnabled = false;
+        RestorePowerPlanButton.IsEnabled = false;
+        try
+        {
+            await Task.Run(() =>
+            {
+                var service = new PowerPlanService();
+                if (restore)
+                    service.Restore();
+                else
+                    service.EnableHighPerformance();
+            });
+            FooterText.Text = restore
+                ? "Önceki güç planı geri yüklendi."
+                : "Yüksek performans güç planı etkinleştirildi.";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Güç planı değiştirilemedi: {ex.Message}",
+                "Güç planı hatası", MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+        finally
+        {
+            PowerPlanButton.IsEnabled = true;
+            RestorePowerPlanButton.IsEnabled = true;
+        }
     }
 
     private void AnalyzeButton_Click(object sender, RoutedEventArgs e)
@@ -568,7 +625,7 @@ public partial class MainWindow : Window
         if (confirmation != MessageBoxResult.Yes)
             return;
 
-        bool profileApplied = false;
+        string? backupId = null;
         try
         {
             SaveSelectedSettings();
@@ -578,26 +635,28 @@ public partial class MainWindow : Window
                 int.Parse(SelectedTag(DpiComboBox)),
                 int.Parse(SelectedTag(GraphicsComboBox)),
                 int.Parse(SelectedTag(FpsComboBox)));
-            new GameLoopProfileService().Apply(profile);
-            profileApplied = true;
+            backupId = new GameLoopProfileService().Apply(profile);
+            RefreshBackupList();
 
-            Process.Start(new ProcessStartInfo
+            using Process? launcher = Process.Start(new ProcessStartInfo
             {
                 FileName = executablePath,
                 Arguments = "-startpkg com.tencent.ig -from DesktopLink",
                 UseShellExecute = true
             });
+            if (launcher is null)
+                throw new InvalidOperationException("GameLoop başlatıcısı çalıştırılamadı.");
             FooterText.Text =
-                "Ayarlar yedeklendi ve doğrulandı; GameLoop PUBG Mobile'ı başlatıyor.";
+                "Ayarlar kaydedildi; başlatma isteği gönderildi. Oyunun açıldığını GameLoop'ta doğrulayın.";
         }
         catch (Exception ex)
         {
             string rollbackMessage = string.Empty;
-            if (profileApplied)
+            if (backupId is not null)
             {
                 try
                 {
-                    new GameLoopProfileService().RestoreLast();
+                    new GameLoopProfileService().RestoreBackup(backupId);
                     rollbackMessage = "\nAyarlar başlatma hatası nedeniyle geri yüklendi.";
                 }
                 catch (Exception rollbackError)
@@ -616,8 +675,16 @@ public partial class MainWindow : Window
 
     private void RestoreProfile_Click(object sender, RoutedEventArgs e)
     {
+        if (BackupComboBox.SelectedItem is not GameLoopBackupInfo backup)
+        {
+            MessageBox.Show(this, "Önce geri yüklenecek bir yedek seçin.",
+                "Yedek bulunamadı", MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
         if (MessageBox.Show(this,
-                "Son uygulamadan önceki GameLoop ayarlarını geri yükleyin mi?",
+                $"{backup.Label} yedeğindeki GameLoop ayarları geri yüklensin mi?",
                 "GameLoop ayarlarını geri al",
                 MessageBoxButton.YesNo, MessageBoxImage.Question)
             != MessageBoxResult.Yes)
@@ -625,8 +692,8 @@ public partial class MainWindow : Window
 
         try
         {
-            new GameLoopProfileService().RestoreLast();
-            FooterText.Text = "Önceki GameLoop ayarları geri yüklendi.";
+            new GameLoopProfileService().RestoreBackup(backup.Id);
+            FooterText.Text = "Seçilen GameLoop yedeği geri yüklendi.";
         }
         catch (Exception ex)
         {
@@ -634,6 +701,46 @@ public partial class MainWindow : Window
                 $"Ayarlar geri yüklenemedi: {ex.Message}",
                 "Geri yükleme hatası", MessageBoxButton.OK,
                 MessageBoxImage.Error);
+        }
+    }
+
+    private void CreateBackup_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            GameLoopBackupInfo backup =
+                new GameLoopProfileService().CreateBackup();
+            RefreshBackupList();
+            BackupComboBox.SelectedValue = backup.Id;
+            FooterText.Text = $"GameLoop ayar yedeği alındı • {backup.Label}";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this,
+                $"GameLoop ayarları yedeklenemedi: {ex.Message}",
+                "Yedekleme hatası", MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+    }
+
+    private void RefreshBackups_Click(object sender, RoutedEventArgs e) =>
+        RefreshBackupList();
+
+    private void RefreshBackupList()
+    {
+        try
+        {
+            IReadOnlyList<GameLoopBackupInfo> backups =
+                new GameLoopProfileService().ListBackups();
+            BackupComboBox.ItemsSource = backups;
+            BackupComboBox.SelectedValuePath = nameof(GameLoopBackupInfo.Id);
+            if (backups.Count > 0)
+                BackupComboBox.SelectedIndex = 0;
+        }
+        catch (Exception ex)
+        {
+            BackupComboBox.ItemsSource = null;
+            FooterText.Text = $"GameLoop yedekleri okunamadı: {ex.Message}";
         }
     }
 
@@ -852,36 +959,57 @@ public partial class MainWindow : Window
     private async void BenchmarkButton_Click(object sender, RoutedEventArgs e)
     {
         BenchmarkButton.IsEnabled = false;
-        var readings = new List<(float Cpu, float Ram)>();
-        long totalRamMb = GetTotalPhysicalMemoryMb();
+        var readings = new List<(DateTime Timestamp, float Cpu, float Ram,
+            float AvailableRamMb)>();
 
         try
         {
+            long totalRamMb = _totalRamMb;
+            if (totalRamMb <= 0)
+                throw new InvalidOperationException("Toplam RAM miktarı okunamadı.");
+
+            using var cpuCounter = new PerformanceCounter(
+                "Processor", "% Processor Time", "_Total");
+            using var ramCounter = new PerformanceCounter(
+                "Memory", "Available MBytes");
+            _ = cpuCounter.NextValue();
+
             for (int second = 1; second <= 30; second++)
             {
-                if (!TryReadCounters(out float cpu, out float availableRamMb))
-                    return;
+                await Task.Delay(TimeSpan.FromSeconds(1), _windowClosed.Token);
+                float cpu = cpuCounter.NextValue();
+                float availableRamMb = ramCounter.NextValue();
 
-                float ramPercent = totalRamMb > 0
-                    ? Math.Clamp((totalRamMb - availableRamMb) /
-                        totalRamMb * 100, 0, 100)
-                    : 0;
-                readings.Add((cpu, ramPercent));
+                float ramPercent = Math.Clamp((totalRamMb - availableRamMb) /
+                    totalRamMb * 100, 0, 100);
+                readings.Add((DateTime.UtcNow, cpu, ramPercent,
+                    availableRamMb));
                 FooterText.Text = $"Performans testi • {second}/30 sn";
-                await Task.Delay(TimeSpan.FromSeconds(1));
             }
 
             float averageCpu = readings.Average(x => x.Cpu);
             float maximumCpu = readings.Max(x => x.Cpu);
             float averageRam = readings.Average(x => x.Ram);
             float maximumRam = readings.Max(x => x.Ram);
+            string reportPath = SaveBenchmarkReport(readings);
 
             RecommendationsText.Text =
                 $"30 saniyelik sistem testi tamamlandı.\n" +
                 $"CPU ortalama / tepe: {averageCpu:0}% / {maximumCpu:0}%\n" +
                 $"RAM ortalama / tepe: {averageRam:0}% / {maximumRam:0}%\n\n" +
-                "Not: Bu test gerçek oyun FPS'ini ölçmez; FPS ölçümü için GameLoop'un sunduğu oyun içi FPS göstergesini kullanın.";
-            FooterText.Text = $"Test tamamlandı • {DateTime.Now:HH:mm:ss}";
+                $"CSV raporu: {reportPath}\n\n" +
+                "Not: Bu test gerçek oyun FPS'ini ölçmez. FPS için GameLoop'un kendi oyun içi göstergesini kullanın.";
+            FooterText.Text = $"Test ve CSV raporu tamamlandı • {DateTime.Now:HH:mm:ss}";
+        }
+        catch (OperationCanceledException) when (_windowClosed.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this,
+                $"Performans testi tamamlanamadı: {ex.Message}",
+                "Test hatası", MessageBoxButton.OK,
+                MessageBoxImage.Error);
         }
         finally
         {
@@ -889,8 +1017,34 @@ public partial class MainWindow : Window
         }
     }
 
+    private static string SaveBenchmarkReport(
+        IReadOnlyList<(DateTime Timestamp, float Cpu, float Ram,
+            float AvailableRamMb)> readings)
+    {
+        string directory = Path.Combine(
+            Environment.GetFolderPath(
+                Environment.SpecialFolder.LocalApplicationData),
+            "PUBGPerformanceToolkit",
+            "Benchmarks");
+        Directory.CreateDirectory(directory);
+
+        string path = Path.Combine(directory,
+            $"benchmark-{DateTime.Now:yyyyMMdd-HHmmssfff}-{Guid.NewGuid():N}.csv");
+        var lines = new List<string>
+        {
+            "timestamp_utc,system_cpu_percent,ram_used_percent,ram_available_mb"
+        };
+        lines.AddRange(readings.Select(reading =>
+            $"{reading.Timestamp:O},{reading.Cpu.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}," +
+            $"{reading.Ram.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}," +
+            $"{reading.AvailableRamMb.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}"));
+        File.WriteAllLines(path, lines);
+        return path;
+    }
+
     protected override void OnClosed(EventArgs e)
     {
+        _windowClosed.Cancel();
         _timer.Stop();
         _updateTimer.Stop();
         _gameDetectionTimer.Stop();

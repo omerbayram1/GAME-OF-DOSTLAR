@@ -10,11 +10,28 @@ At startup, it also searches known GameLoop registry and install locations for
 configuration candidates, reporting setting names without displaying stored
 values. Its PUBG profile page offers selectable emulator resolutions (including
 4:3 tablet sizes), DPI, graphics quality, and FPS targets. Applying a profile
-requires GameLoop to be closed; the app backs up the previous DWORD registry
-values, writes and verifies the selected values, and provides a restore action.
-FPS targets can be clamped or ignored by GameLoop or the game and do not
-guarantee the in-game frame rate. The app does not modify PUBG files or
-anti-cheat components.
+requires GameLoop to be closed; the app backs up six DWORD registry values,
+writes the selections, and reads them back. Users can also create and select
+multiple timestamped backups. Restoring a backup first saves the current
+values and attempts rollback if restoration fails. Backups cover these six
+settings only, not the entire emulator or game.
+
+The registry mappings and game launch arguments may behave differently in
+different GameLoop builds, including beta releases. A successful registry
+readback verifies only stored values, not that GameLoop or PUBG applied them.
+Check the settings and game launch manually. FPS targets can be clamped or
+ignored and do not guarantee the in-game frame rate.
+
+The 30-second system benchmark records CPU and RAM samples in CSV files under
+`%LOCALAPPDATA%\PUBGPerformanceToolkit\Benchmarks`. It does not measure game
+FPS, GPU utilization, temperatures, or frame times. GameLoop backups are kept
+under `%LOCALAPPDATA%\PUBGPerformanceToolkit\GameLoopBackups`.
+
+The optional Windows High Performance power plan can increase power consumption
+and heat without improving FPS. It is only activated if already available and
+after confirmation. The previous active plan is saved in
+`%LOCALAPPDATA%\PUBGPerformanceToolkit\power-plan-backup.txt` and can be
+restored from the app. No plan is created or deleted.
 
 The launcher is detected from GameLoop's registered installation paths.
 Current installations using `GameLoop.exe` are supported alongside older
@@ -46,6 +63,8 @@ Do not put access tokens or signing keys in the app or source repository.
 ```powershell
 dotnet publish PUBG-Performance-Toolkit.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
 dotnet publish Updater/PUBG-Performance-Toolkit.Updater.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+dotnet run --project tests/Checks/Checks.csproj -c Release
 ```
 
-The app does not modify PUBG files or GameLoop settings automatically.
+The app does not modify PUBG files. GameLoop settings and the Windows power
+plan change only when the user confirms an action or restores a backup.

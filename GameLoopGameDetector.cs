@@ -22,8 +22,8 @@ internal sealed class GameLoopGameDetector
 {
     private static readonly string[] GameLoopProcesses =
     {
-        "AndroidEmulatorEn", "AndroidEmulator", "aow_exe",
-        "AndroidProcess", "AppMarket"
+        "AndroidEmulatorEn", "AndroidEmulatorEx", "AndroidEmulator", "aow_exe",
+        "AndroidProcess", "AppMarket", "GameLoop"
     };
 
     private static readonly Dictionary<string, string> PubgPackages =
