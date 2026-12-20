@@ -10,7 +10,8 @@ using Microsoft.Win32;
 
 namespace PUBG_Performance_Toolkit;
 
-internal sealed record InstalledPubgMobile(string Region, string PackageName);
+internal sealed record InstalledPubgMobile(
+    string Region, string PackageName, string DetectionSource);
 
 internal sealed record GameLoopDetectionResult(
     bool GameLoopRunning,
@@ -62,7 +63,8 @@ internal sealed class GameLoopGameDetector
         }
 
         if (!gameLoopRunning)
-            return new GameLoopDetectionResult(false, null, null);
+            return new GameLoopDetectionResult(
+                false, null, FindOfflineInstalledGame());
 
         foreach (string adbPath in FindAdbPaths())
         {
@@ -103,7 +105,9 @@ internal sealed class GameLoopGameDetector
                         {
                             return new GameLoopDetectionResult(
                                 true, device,
-                                new InstalledPubgMobile(region, packageName));
+                                new InstalledPubgMobile(
+                                    region, packageName,
+                                    "GameLoop Android paket listesi"));
                         }
                     }
                 }
@@ -121,7 +125,86 @@ internal sealed class GameLoopGameDetector
             }
         }
 
-        return new GameLoopDetectionResult(true, null, null);
+        return new GameLoopDetectionResult(
+            true, null, FindOfflineInstalledGame());
+    }
+
+    private static InstalledPubgMobile? FindOfflineInstalledGame()
+    {
+        foreach (RegistryHive hive in new[]
+                 {
+                     RegistryHive.LocalMachine,
+                     RegistryHive.CurrentUser
+                 })
+        {
+            foreach (RegistryView view in new[]
+                     {
+                         RegistryView.Registry64,
+                         RegistryView.Registry32
+                     })
+            {
+                try
+                {
+                    using RegistryKey baseKey =
+                        RegistryKey.OpenBaseKey(hive, view);
+                    foreach ((string packageName, string region)
+                             in PubgPackages)
+                    {
+                        using RegistryKey? appKey = baseKey.OpenSubKey(
+                            $@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{packageName}");
+                        if (appKey is not null
+                            && (appKey.GetValue("DisplayName") is not null
+                                || appKey.GetValue("UninstallString") is not null))
+                        {
+                            return new InstalledPubgMobile(
+                                region, packageName,
+                                "Windows/GameLoop kaldırma kaydı");
+                        }
+                    }
+
+                    foreach (string uiPath in GetRegisteredUiPaths(baseKey))
+                    {
+                        foreach ((string packageName, string region)
+                                 in PubgPackages)
+                        {
+                            string iconPath = Path.Combine(
+                                uiPath, "Icons", packageName, "Game.Ico");
+                            if (File.Exists(iconPath))
+                            {
+                                return new InstalledPubgMobile(
+                                    region, packageName,
+                                    "GameLoop simge önbelleği (oyun kapalı; kayıt eski olabilir)");
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is System.Security.SecurityException
+                                           or UnauthorizedAccessException
+                                           or IOException)
+                {
+                    // Keep checking other registry views and known markers.
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<string> GetRegisteredUiPaths(
+        RegistryKey baseKey)
+    {
+        foreach (string subKeyPath in new[]
+                 {
+                     @"SOFTWARE\Tencent\MobileGamePC\UI",
+                     @"SOFTWARE\WOW6432Node\Tencent\MobileGamePC\UI"
+                 })
+        {
+            using RegistryKey? uiKey = baseKey.OpenSubKey(subKeyPath);
+            string? installPath = uiKey?.GetValue("InstallPath")?.ToString();
+            if (!string.IsNullOrWhiteSpace(installPath)
+                && Directory.Exists(installPath))
+                yield return installPath;
+        }
     }
 
     private static IEnumerable<string> FindAdbPaths()
@@ -161,6 +244,9 @@ internal sealed class GameLoopGameDetector
             {
                 using RegistryKey baseKey = RegistryKey.OpenBaseKey(
                     RegistryHive.LocalMachine, view);
+                foreach (string uiPath in GetRegisteredUiPaths(baseKey))
+                    installDirectories.Add(uiPath);
+
                 using RegistryKey? uninstallKey = baseKey.OpenSubKey(
                     @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall");
                 if (uninstallKey is null)

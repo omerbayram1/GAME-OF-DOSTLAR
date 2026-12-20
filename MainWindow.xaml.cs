@@ -102,11 +102,20 @@ public partial class MainWindow : Window
         {
             GameLoopDetectionResult result =
                 await _gameLoopGameDetector.DetectAsync();
+            if (result.Game is not null)
+            {
+                PubgStatusText.Text =
+                    $"{(result.GameLoopRunning ? "Bulundu" : "Çevrimdışı iz bulundu")} • {result.Game.Region}";
+                PubgDetailText.Text =
+                    $"{result.Game.PackageName} • {result.Game.DetectionSource}";
+                return;
+            }
+
             if (!result.GameLoopRunning)
             {
-                PubgStatusText.Text = "Beklemede";
+                PubgStatusText.Text = "Bulunamadı";
                 PubgDetailText.Text =
-                    "GameLoop'u açınca PUBG Mobile otomatik aranır.";
+                    "GameLoop kapalı ve PUBG Mobile için yerel kurulum kaydı bulunamadı.";
                 return;
             }
 
@@ -118,10 +127,6 @@ public partial class MainWindow : Window
                     : $"Emülatör {result.EmulatorDevice} bağlı; desteklenen PUBG Mobile paketi kurulu değil.";
                 return;
             }
-
-            PubgStatusText.Text = $"Bulundu • {result.Game.Region}";
-            PubgDetailText.Text =
-                $"{result.Game.PackageName} • GameLoop emülatöründe yüklü";
         }
         catch (Exception ex)
         {
