@@ -24,8 +24,8 @@ jobs:
         shell: pwsh
         run: |
           $version = $env:GITHUB_REF_NAME.Substring(1)
-          dotnet publish PUBG-Performance-Toolkit.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -o dist/app
-          dotnet publish Updater/PUBG-Performance-Toolkit.Updater.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -o dist/updater
+          dotnet publish PUBG-Performance-Toolkit.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -o dist/app
+          dotnet publish Updater/PUBG-Performance-Toolkit.Updater.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -o dist/updater
           New-Item -ItemType Directory -Force -Path dist/package | Out-Null
           Copy-Item dist/app/PUBG-Performance-Toolkit.exe dist/package/
           Copy-Item dist/updater/PUBG-Performance-Toolkit.Updater.exe dist/package/

@@ -10,9 +10,8 @@ client and reports recognized PUBG Mobile installations.
 Download the Windows x64 ZIP from the repository's Releases page, extract both
 executables into the same folder, then run `PUBG-Performance-Toolkit.exe`.
 Keep the updater executable beside the app so future updates can be installed.
-This compact build requires the **.NET 8 Desktop Runtime (x64)**. Install it
-from https://dotnet.microsoft.com/download/dotnet/8.0 if it is not already
-installed on your computer.
+The self-contained build includes the .NET runtime; no separate runtime
+installation is needed.
 
 ## Updates
 
@@ -29,8 +28,8 @@ Do not put access tokens or signing keys in the app or source repository.
 ## Build locally
 
 ```powershell
-dotnet publish PUBG-Performance-Toolkit.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
-dotnet publish Updater/PUBG-Performance-Toolkit.Updater.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+dotnet publish PUBG-Performance-Toolkit.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+dotnet publish Updater/PUBG-Performance-Toolkit.Updater.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
 ```
 
 The app does not modify PUBG files or GameLoop settings automatically.
