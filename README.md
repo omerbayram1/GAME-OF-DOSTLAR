@@ -8,7 +8,18 @@ closed, it checks Windows uninstall records and GameLoop's cached game icons;
 cached-icon detections are labeled as potentially stale.
 At startup, it also searches known GameLoop registry and install locations for
 configuration candidates, reporting setting names without displaying stored
-values. It does not write unverified graphics/FPS settings.
+values. Its PUBG profile page offers selectable emulator resolutions (including
+4:3 tablet sizes), DPI, graphics quality, and FPS targets. Applying a profile
+requires GameLoop to be closed; the app backs up the previous DWORD registry
+values, writes and verifies the selected values, and provides a restore action.
+FPS targets can be clamped or ignored by GameLoop or the game and do not
+guarantee the in-game frame rate. The app does not modify PUBG files or
+anti-cheat components.
+
+The launcher is detected from GameLoop's registered installation paths.
+Current installations using `GameLoop.exe` are supported alongside older
+`AppMarket.exe` builds; if automatic detection fails, select the GameLoop
+executable manually.
 
 ## Download and run
 

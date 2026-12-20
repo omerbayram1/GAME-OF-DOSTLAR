@@ -40,6 +40,11 @@ public partial class MainWindow : Window
             _settings.GameLoopExecutablePath =
                 loadedSettings.GameLoopExecutablePath;
             _settings.SelectedProfile = loadedSettings.SelectedProfile;
+            _settings.SelectedResolution = loadedSettings.SelectedResolution;
+            _settings.SelectedDpi = loadedSettings.SelectedDpi;
+            _settings.SelectedGraphicsQuality =
+                loadedSettings.SelectedGraphicsQuality;
+            _settings.SelectedFps = loadedSettings.SelectedFps;
 
             if (_settings.SelectedProfile is not null)
             {
@@ -53,6 +58,15 @@ public partial class MainWindow : Window
                     }
                 }
             }
+
+            SelectComboItemByTag(ResolutionComboBox,
+                _settings.SelectedResolution);
+            SelectComboItemByTag(DpiComboBox,
+                _settings.SelectedDpi.ToString());
+            SelectComboItemByTag(GraphicsComboBox,
+                _settings.SelectedGraphicsQuality.ToString());
+            SelectComboItemByTag(FpsComboBox,
+                _settings.SelectedFps.ToString());
         }
         catch (Exception ex)
         {
@@ -482,16 +496,13 @@ public partial class MainWindow : Window
         string selectedProfile =
             (ProfileComboBox.SelectedItem as System.Windows.Controls.ComboBoxItem)
             ?.Content?.ToString() ?? "Donanıma göre otomatik";
-        _settings.SelectedProfile =
-            (ProfileComboBox.SelectedItem as System.Windows.Controls.ComboBoxItem)
-            ?.Content?.ToString();
         try
         {
-            _settings.Save();
+            SaveSelectedSettings();
         }
         catch (Exception ex)
         {
-            FooterText.Text = $"Profil tercihi kaydedilemedi: {ex.Message}";
+            FooterText.Text = $"Profil tercihleri kaydedilemedi: {ex.Message}";
         }
 
         if (selectedProfile == "Donanıma göre otomatik")
@@ -509,64 +520,19 @@ public partial class MainWindow : Window
         int logicalProcessors = Math.Max(1, Environment.ProcessorCount);
         int emulatorCores = Math.Clamp(logicalProcessors / 2, 2, 8);
 
-        string resolution = selectedProfile switch
-        {
-            "Akıcı / FPS öncelikli" => "1280×720",
-            "Görsel kalite öncelikli" => "1920×1080 (sistem kaldırıyorsa)",
-            _ => "1600×900"
-        };
-        string graphics = selectedProfile == "Görsel kalite öncelikli"
-            ? "Balanced; kare hızı için cihazın sunduğu en yüksek kararlı seçenek"
-            : "Smooth + seçenek varsa Extreme (60 FPS)";
-
         GameLoopSettingsText.Text =
             $"Seçilen profil: {selectedProfile} (GPU: {gpu})\n" +
             $"GameLoop motoru: Smart Mode; grafik sorunu varsa DirectX+ ve OpenGL+ seçeneklerini ayrı ayrı deneyin.\n" +
             $"Kaynak: {emulatorCores} CPU çekirdeği, {emulatorRamMb} MB bellekle başlayın (toplam {totalRamMb:0} MB RAM algılandı).\n" +
-            $"Ekran: {resolution}, DPI 160.\n" +
-            $"PUBG Mobile: {graphics}; gölgeler kapalı, otomatik grafik ayarı kapalı.\n" +
-            "90/120 FPS yalnızca oyun menüsünde sunuluyor ve ekranınız destekliyorsa seçin; ısınma/takılma olursa 60 FPS'e dönün.";
+            $"Seçilen ekran: {SelectedResolutionText()}, {SelectedTag(DpiComboBox)} DPI.\n" +
+            $"PUBG Mobile: {SelectedItemText(GraphicsComboBox)}, {SelectedItemText(FpsComboBox)} hedefi. Gerçek seçenekleri oyun menüsünde doğrulayın.";
     }
 
     private void LaunchGameLoop_Click(object sender, RoutedEventArgs e)
     {
-        string? executablePath = _settings.GameLoopExecutablePath;
-        if (string.IsNullOrWhiteSpace(executablePath)
-            || !File.Exists(executablePath)
-            || !IsSupportedGameLoopLauncher(executablePath))
-        {
-            var dialog = new OpenFileDialog
-            {
-                Title = "GameLoop başlatıcısını seçin",
-                Filter = "GameLoop başlatıcısı (AppMarket.exe)|AppMarket.exe",
-                FileName = "AppMarket.exe",
-                CheckFileExists = true
-            };
-
-            if (dialog.ShowDialog(this) != true)
-                return;
-
-            executablePath = dialog.FileName;
-            if (!IsSupportedGameLoopLauncher(executablePath))
-            {
-                MessageBox.Show(this,
-                    "GameLoop'un AppMarket.exe dosyasını seçin.",
-                    "Geçersiz dosya", MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-                return;
-            }
-
-            _settings.GameLoopExecutablePath = executablePath;
-            try
-            {
-                _settings.Save();
-            }
-            catch (Exception ex)
-            {
-                FooterText.Text =
-                    $"Başlatıcı yolu kaydedilemedi: {ex.Message}";
-            }
-        }
+        string? executablePath = ResolveGameLoopLauncherPath();
+        if (executablePath is null)
+            return;
 
         try
         {
@@ -586,9 +552,236 @@ public partial class MainWindow : Window
         }
     }
 
-    private static bool IsSupportedGameLoopLauncher(string path) =>
-        string.Equals(Path.GetFileName(path), "AppMarket.exe",
-            StringComparison.OrdinalIgnoreCase);
+    private void ApplyProfileAndLaunch_Click(
+        object sender, RoutedEventArgs e)
+    {
+        string? executablePath = ResolveGameLoopLauncherPath();
+        if (executablePath is null)
+            return;
+
+        string selectedFps = SelectedItemText(FpsComboBox);
+        MessageBoxResult confirmation = MessageBox.Show(this,
+            $"GameLoop kapalıyken seçilen çözünürlük, DPI, grafik ve {selectedFps} ayar hedefi uygulanıp PUBG Mobile açılacak.\n\n" +
+            "Mevcut kayıt defteri değerleri yedeklenecek. GameLoop veya oyun bu değerleri sınırlayabilir; özellikle 90/120 FPS garanti edilmez. Devam edilsin mi?",
+            "PUBG Mobile ayarlarını uygula",
+            MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (confirmation != MessageBoxResult.Yes)
+            return;
+
+        bool profileApplied = false;
+        try
+        {
+            SaveSelectedSettings();
+            var profile = new GameLoopProfile(
+                GetSelectedResolution().Width,
+                GetSelectedResolution().Height,
+                int.Parse(SelectedTag(DpiComboBox)),
+                int.Parse(SelectedTag(GraphicsComboBox)),
+                int.Parse(SelectedTag(FpsComboBox)));
+            new GameLoopProfileService().Apply(profile);
+            profileApplied = true;
+
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = executablePath,
+                Arguments = "-startpkg com.tencent.ig -from DesktopLink",
+                UseShellExecute = true
+            });
+            FooterText.Text =
+                "Ayarlar yedeklendi ve doğrulandı; GameLoop PUBG Mobile'ı başlatıyor.";
+        }
+        catch (Exception ex)
+        {
+            string rollbackMessage = string.Empty;
+            if (profileApplied)
+            {
+                try
+                {
+                    new GameLoopProfileService().RestoreLast();
+                    rollbackMessage = "\nAyarlar başlatma hatası nedeniyle geri yüklendi.";
+                }
+                catch (Exception rollbackError)
+                {
+                    rollbackMessage =
+                        $"\nÖnceki ayarlar otomatik geri alınamadı: {rollbackError.Message}";
+                }
+            }
+
+            MessageBox.Show(this,
+                $"Ayarlar uygulanamadı veya GameLoop başlatılamadı: {ex.Message}{rollbackMessage}",
+                "Ayar uygulama hatası", MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+    }
+
+    private void RestoreProfile_Click(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(this,
+                "Son uygulamadan önceki GameLoop ayarlarını geri yükleyin mi?",
+                "GameLoop ayarlarını geri al",
+                MessageBoxButton.YesNo, MessageBoxImage.Question)
+            != MessageBoxResult.Yes)
+            return;
+
+        try
+        {
+            new GameLoopProfileService().RestoreLast();
+            FooterText.Text = "Önceki GameLoop ayarları geri yüklendi.";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this,
+                $"Ayarlar geri yüklenemedi: {ex.Message}",
+                "Geri yükleme hatası", MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+    }
+
+    private string? ResolveGameLoopLauncherPath()
+    {
+        string? executablePath = _settings.GameLoopExecutablePath;
+        if (string.IsNullOrWhiteSpace(executablePath)
+            || !File.Exists(executablePath)
+            || !IsSupportedGameLoopLauncher(executablePath))
+        {
+            executablePath = _configDiscovery
+                .FindLauncherCandidates()
+                .FirstOrDefault(IsSupportedGameLoopLauncher);
+
+            if (executablePath is null)
+            {
+                var dialog = new OpenFileDialog
+                {
+                    Title = "GameLoop başlatıcısını seçin",
+                    Filter = "GameLoop yürütülebilir dosyası (*.exe)|*.exe",
+                    FileName = "GameLoop.exe",
+                    CheckFileExists = true
+                };
+
+                if (dialog.ShowDialog(this) != true)
+                    return null;
+
+                executablePath = dialog.FileName;
+            }
+
+            if (!IsSupportedGameLoopLauncher(executablePath))
+            {
+                MessageBox.Show(this,
+                    "GameLoop klasöründeki GameLoop.exe veya emülatör başlatıcısını seçin.",
+                    "Geçersiz dosya", MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return null;
+            }
+
+            _settings.GameLoopExecutablePath = executablePath;
+            try
+            {
+                _settings.Save();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this,
+                    $"Başlatıcı yolu kaydedilemedi: {ex.Message}",
+                    "Ayar kaydetme hatası", MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        }
+
+        return executablePath;
+    }
+
+    private static bool IsSupportedGameLoopLauncher(string path)
+    {
+        if (!File.Exists(path)
+            || !string.Equals(Path.GetExtension(path), ".exe",
+                StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        string fileName = Path.GetFileName(path);
+        if (new[]
+            {
+                "GameLoop.exe",
+                "AppMarket.exe",
+                "AndroidEmulatorEn.exe",
+                "AndroidEmulatorEx.exe",
+                "AndroidEmulator.exe"
+            }.Contains(fileName, StringComparer.OrdinalIgnoreCase))
+            return true;
+
+        string installPath = Path.GetFullPath(path);
+        if (installPath.Contains("TxGameAssistant",
+                StringComparison.OrdinalIgnoreCase)
+            || installPath.Contains("GameLoop",
+                StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        var versionInfo = FileVersionInfo.GetVersionInfo(path);
+        string identity =
+            $"{versionInfo.CompanyName} {versionInfo.ProductName} {versionInfo.FileDescription}";
+        return identity.Contains("Tencent", StringComparison.OrdinalIgnoreCase)
+            || identity.Contains("GameLoop", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void SaveSelectedSettings()
+    {
+        var resolution = GetSelectedResolution();
+        _settings.SelectedProfile =
+            (ProfileComboBox.SelectedItem as System.Windows.Controls.ComboBoxItem)
+            ?.Content?.ToString();
+        _settings.SelectedResolution = $"{resolution.Width}x{resolution.Height}";
+        _settings.SelectedDpi = int.Parse(SelectedTag(DpiComboBox));
+        _settings.SelectedGraphicsQuality =
+            int.Parse(SelectedTag(GraphicsComboBox));
+        _settings.SelectedFps = int.Parse(SelectedTag(FpsComboBox));
+        _settings.Save();
+    }
+
+    private (int Width, int Height) GetSelectedResolution()
+    {
+        string[] dimensions = SelectedTag(ResolutionComboBox).Split('x');
+        if (dimensions.Length != 2
+            || !int.TryParse(dimensions[0], out int width)
+            || !int.TryParse(dimensions[1], out int height))
+            throw new InvalidOperationException(
+                "Çözünürlük seçimi okunamadı.");
+
+        return (width, height);
+    }
+
+    private string SelectedResolutionText()
+    {
+        var resolution = GetSelectedResolution();
+        return $"{resolution.Width} × {resolution.Height}";
+    }
+
+    private static string SelectedTag(
+        System.Windows.Controls.ComboBox comboBox) =>
+        (comboBox.SelectedItem as System.Windows.Controls.ComboBoxItem)
+        ?.Tag?.ToString()
+        ?? throw new InvalidOperationException(
+            "Ayar seçimi yapılmadı.");
+
+    private static string SelectedItemText(
+        System.Windows.Controls.ComboBox comboBox) =>
+        (comboBox.SelectedItem as System.Windows.Controls.ComboBoxItem)
+        ?.Content?.ToString()
+        ?? "Seçilmedi";
+
+    private static void SelectComboItemByTag(
+        System.Windows.Controls.ComboBox comboBox, string? tag)
+    {
+        if (tag is null)
+            return;
+
+        foreach (System.Windows.Controls.ComboBoxItem item in comboBox.Items)
+        {
+            if (item.Tag?.ToString() == tag)
+            {
+                comboBox.SelectedItem = item;
+                return;
+            }
+        }
+    }
 
     private async void HealthCheckButton_Click(object sender, RoutedEventArgs e)
     {

@@ -26,6 +26,15 @@ internal sealed class GameLoopConfigDiscovery
         "quality", "texture", "dpi", "scale"
     };
 
+    private static readonly string[] LauncherFileNames =
+    {
+        "GameLoop.exe",
+        "AppMarket.exe",
+        "AndroidEmulatorEn.exe",
+        "AndroidEmulatorEx.exe",
+        "AndroidEmulator.exe"
+    };
+
     private const int MaximumRegistryKeys = 1200;
     private const int MaximumRegistryDepth = 5;
 
@@ -45,6 +54,45 @@ internal sealed class GameLoopConfigDiscovery
                 StringComparer.OrdinalIgnoreCase).ToArray(),
             configKeys.OrderBy(path => path,
                 StringComparer.OrdinalIgnoreCase).ToArray());
+    }
+
+    public IReadOnlyList<string> FindLauncherCandidates()
+    {
+        var directories = new HashSet<string>(
+            StringComparer.OrdinalIgnoreCase);
+
+        foreach (string installPath in GetInstallPaths())
+        {
+            AddSearchDirectory(directories, installPath);
+
+            string? parent = Directory.GetParent(installPath)?.FullName;
+            if (parent is null)
+                continue;
+
+            AddSearchDirectory(directories, parent);
+            foreach (string subdirectory in new[] { "ui", "AppMarket" })
+            {
+                AddSearchDirectory(directories,
+                    Path.Combine(installPath, subdirectory));
+                AddSearchDirectory(directories,
+                    Path.Combine(parent, subdirectory));
+            }
+        }
+
+        return directories
+            .SelectMany(directory => LauncherFileNames.Select(name =>
+                Path.Combine(directory, name)))
+            .Where(File.Exists)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    private static void AddSearchDirectory(
+        ISet<string> directories, string path)
+    {
+        if (Directory.Exists(path))
+            directories.Add(Path.GetFullPath(path));
     }
 
     private static HashSet<string> GetInstallPaths()

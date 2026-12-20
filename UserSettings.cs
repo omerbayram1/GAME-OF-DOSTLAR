@@ -13,6 +13,10 @@ internal sealed class UserSettings
 
     public string? GameLoopExecutablePath { get; set; }
     public string? SelectedProfile { get; set; }
+    public string? SelectedResolution { get; set; }
+    public int SelectedDpi { get; set; } = 160;
+    public int SelectedGraphicsQuality { get; set; }
+    public int SelectedFps { get; set; } = 60;
 
     public static UserSettings Load()
     {
