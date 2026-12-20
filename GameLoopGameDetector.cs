@@ -413,6 +413,8 @@ internal sealed class GameLoopGameDetector
             AddInstallDirectoryAndVariants(directories,
                 Path.Combine(baseDirectory, "Tencent", "TxGameAssistant"));
             AddInstallDirectoryAndVariants(directories,
+                Path.Combine(baseDirectory, "Tencent", "GameLoop"));
+            AddInstallDirectoryAndVariants(directories,
                 Path.Combine(baseDirectory, "GameLoop"));
         }
 
@@ -438,8 +440,6 @@ internal sealed class GameLoopGameDetector
 
     private static IEnumerable<string> FindAdbPaths()
     {
-        var candidates = new HashSet<string>(
-            StringComparer.OrdinalIgnoreCase);
         var installDirectories = new HashSet<string>(
             StringComparer.OrdinalIgnoreCase);
 
@@ -469,6 +469,8 @@ internal sealed class GameLoopGameDetector
             AddInstallDirectoryAndVariants(installDirectories,
                 Path.Combine(baseDirectory, "Tencent", "TxGameAssistant"));
             AddInstallDirectoryAndVariants(installDirectories,
+                Path.Combine(baseDirectory, "Tencent", "GameLoop"));
+            AddInstallDirectoryAndVariants(installDirectories,
                 Path.Combine(baseDirectory, "GameLoop"));
         }
 
@@ -488,7 +490,7 @@ internal sealed class GameLoopGameDetector
                 using RegistryKey baseKey = RegistryKey.OpenBaseKey(
                     hive, view);
                 foreach (string uiPath in GetRegisteredUiPaths(baseKey))
-                    installDirectories.Add(uiPath);
+                    AddInstallDirectoryAndVariants(installDirectories, uiPath);
 
                 using RegistryKey? uninstallKey = baseKey.OpenSubKey(
                     @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall");
@@ -504,10 +506,7 @@ internal sealed class GameLoopGameDetector
 
                     string displayName =
                         appKey.GetValue("DisplayName")?.ToString() ?? "";
-                    if (!displayName.Contains("GameLoop",
-                            StringComparison.OrdinalIgnoreCase)
-                        && !displayName.Contains("TxGameAssistant",
-                            StringComparison.OrdinalIgnoreCase))
+                    if (!IsGameLoopProductName(displayName))
                         continue;
 
                     string installLocation =
@@ -534,7 +533,41 @@ internal sealed class GameLoopGameDetector
             }
         }
 
-        foreach (string directory in installDirectories)
+        return FindAdbPathsInDirectories(installDirectories);
+    }
+
+    internal static bool IsGameLoopProductName(string name) =>
+        name.Contains("GameLoop", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("TxGameAssistant", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("TenStore Android Connect",
+            StringComparison.OrdinalIgnoreCase);
+
+    internal static IReadOnlyList<string> FindAdbPathsInDirectories(
+        IEnumerable<string> installDirectories)
+    {
+        var candidates = new HashSet<string>(
+            StringComparer.OrdinalIgnoreCase);
+        var searchDirectories = new HashSet<string>(
+            installDirectories, StringComparer.OrdinalIgnoreCase);
+        foreach (string directory in searchDirectories.ToArray())
+        {
+            string applicationDirectory = Path.Combine(directory, "Application");
+            if (!Directory.Exists(applicationDirectory))
+                continue;
+
+            foreach (string versionDirectory in Directory.EnumerateDirectories(
+                         applicationDirectory, "*", SearchOption.TopDirectoryOnly)
+                         .Where(path => Version.TryParse(
+                             Path.GetFileName(path), out _))
+                         .OrderByDescending(path => Version.Parse(
+                             Path.GetFileName(path)))
+                         .Take(20))
+            {
+                AddInstallDirectoryAndVariants(searchDirectories, versionDirectory);
+            }
+        }
+
+        foreach (string directory in searchDirectories)
         {
             foreach (string relativePath in new[]
                      {
@@ -551,7 +584,7 @@ internal sealed class GameLoopGameDetector
         }
 
         return candidates.OrderBy(path => path,
-            StringComparer.OrdinalIgnoreCase);
+            StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     private static bool IsGameLoopAdbServer(string adbPath)

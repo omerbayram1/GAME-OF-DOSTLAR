@@ -12,6 +12,7 @@ internal sealed class UserSettings
         "settings.json");
 
     public string? GameLoopExecutablePath { get; set; }
+    public string? PubgLauncherPath { get; set; }
     public string? SelectedProfile { get; set; }
     public string? SelectedResolution { get; set; }
     public int SelectedDpi { get; set; } = 160;

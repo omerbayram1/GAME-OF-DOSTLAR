@@ -77,6 +77,7 @@ internal sealed class GameLoopConfigDiscovery
                 AddSearchDirectory(directories,
                     Path.Combine(parent, subdirectory));
             }
+
         }
 
         return directories
@@ -87,6 +88,9 @@ internal sealed class GameLoopConfigDiscovery
             .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
             .ToArray();
     }
+
+    public IReadOnlyList<string> FindPubgLauncherCandidates() =>
+        PubgLauncherService.FindCandidates(GetInstallPaths());
 
     private static void AddSearchDirectory(
         ISet<string> directories, string path)

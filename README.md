@@ -4,6 +4,9 @@ Windows companion for monitoring system resources and choosing manual,
 hardware-aware GameLoop 7.1 / PUBG Mobile settings. When GameLoop is running,
 the app checks its connected Android emulator via the bundled GameLoop ADB
 client discovered from the running processes and registered install paths.
+It also checks versioned `Application` folders under GameLoop's install path.
+The ADB search recognizes the Windows uninstall entry for TenStore Android
+Connect, but that does not establish compatibility with its Android engine.
 It reads the Android package list on connected virtual devices and automatically
 retries detection every 15 seconds. If ADB is unavailable, it also checks
 GameLoop's registered installation paths and game-icon cache, labeling cache
@@ -32,6 +35,11 @@ The 30-second system benchmark records CPU and RAM samples in CSV files under
 FPS, GPU utilization, temperatures, or frame times. GameLoop backups are kept
 under `%LOCALAPPDATA%\PUBGPerformanceToolkit\GameLoopBackups`.
 
+The keymap window opens exported GameLoop `KeyMapFileData` XML files and can
+back up the original or save an edited copy. It edits only simple A-Z and 0-9
+key mappings; mouse, special-key and advanced mappings remain unchanged. The
+copy is not automatically imported into GameLoop.
+
 The optional Windows High Performance power plan can increase power consumption
 and heat without improving FPS. It is only activated if already available and
 after confirmation. The previous active plan is saved in
@@ -43,6 +51,13 @@ Current installations using `GameLoop.exe` are supported alongside older
 `AppMarket.exe` builds; if automatic detection fails, select the GameLoop
 executable manually.
 
+The separate PUBG Mobile launch button does not change settings. It looks for
+`GameLoopLauncher.exe` in versioned GameLoop application folders or the older
+`AppMarket.exe`, and sends a launch request for PUBG Mobile Global
+(`com.tencent.ig`). If neither is found, select the appropriate launcher
+manually. Launch behavior depends on the GameLoop build and installed game;
+confirm that the game actually opens.
+
 ## Download and run
 
 Download the Windows x64 ZIP from the repository's Releases page, extract both
@@ -51,8 +66,9 @@ Keep `GameOfDOSTLAR.Updater.exe` beside the app so future updates can be install
 The self-contained build includes the .NET runtime; no separate runtime
 installation is needed.
 
-The branded download and release page is published from `docs/` through GitHub
-Pages and shows the latest repository release dynamically.
+The [download and release page](https://omerbayram1.github.io/GAME-OF-DOSTLAR/)
+is published from `docs/` through GitHub Pages and shows the latest repository
+release dynamically.
 
 ## Updates
 

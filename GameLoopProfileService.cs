@@ -57,7 +57,7 @@ internal sealed class GameLoopProfileService
         using RegistryKey key = Registry.CurrentUser.OpenSubKey(
             RegistryPath, writable: true)
             ?? throw new InvalidOperationException(
-                "GameLoop ayar anahtarı bulunamadı. GameLoop'u bir kez açıp kapattıktan sonra yeniden deneyin.");
+                "Beklenen GameLoop ayar anahtarı bulunamadı. Bu GameLoop sürümü farklı bir konum kullanıyor olabilir; ayarları GameLoop içinden değiştirin.");
 
         int contentScale = profile.Width <= 1280 && profile.Height <= 720
             ? 0
@@ -116,7 +116,7 @@ internal sealed class GameLoopProfileService
         using RegistryKey key = Registry.CurrentUser.OpenSubKey(
             RegistryPath, writable: false)
             ?? throw new InvalidOperationException(
-                "GameLoop ayar anahtarı bulunamadı. GameLoop'u bir kez açıp kapattıktan sonra yeniden deneyin.");
+                "Beklenen GameLoop ayar anahtarı bulunamadı. Bu GameLoop sürümü farklı bir konum kullanıyor olabilir; ayarları GameLoop içinden değiştirin.");
 
         RegistrySnapshot snapshot = CaptureSnapshot(key);
         string id = SaveSnapshot(snapshot);

@@ -12,6 +12,8 @@ try
     CheckBackups();
     CheckPowerPlan();
     CheckAndroidPackageDetection();
+    CheckKeymapFiles();
+    CheckPubgLauncher();
     Console.WriteLine("All checks passed.");
 }
 finally
@@ -19,8 +21,119 @@ finally
     Directory.Delete(directory, recursive: true);
 }
 
+void CheckPubgLauncher()
+{
+    string root = Path.Combine(directory, "pubg-launch");
+    string oldVersion = Path.Combine(root, "Application", "7.0.19.0");
+    string newVersion = Path.Combine(root, "Application", "7.0.176.0");
+    string backup = Path.Combine(root, "Application", "backup");
+    string legacyDir = Path.Combine(root, "AppMarket");
+    foreach (string dir in new[] { oldVersion, newVersion, backup, legacyDir })
+        Directory.CreateDirectory(dir);
+    string oldLauncher = Path.Combine(oldVersion, "GameLoopLauncher.exe");
+    string newLauncher = Path.Combine(newVersion, "GameLoopLauncher.exe");
+    string legacy = Path.Combine(legacyDir, "AppMarket.exe");
+    File.WriteAllText(oldLauncher, "");
+    File.WriteAllText(newLauncher, "");
+    File.WriteAllText(legacy, "");
+    File.WriteAllText(Path.Combine(backup, "GameLoopLauncher.exe"), "");
+    var launchers = PubgLauncherService.FindCandidates([root]);
+    if (launchers.Count != 3 || launchers[0] != newLauncher
+        || launchers[1] != oldLauncher || launchers[2] != legacy)
+        throw new Exception("PUBG launcher discovery failed");
+    var modern = PubgLauncherService.CreateStartInfo(newLauncher);
+    if (!modern.ArgumentList.SequenceEqual(new[]
+        {
+            "--from", "2", "--launch-pkg-name", "com.tencent.ig",
+            "--launch-proc-name", "GameLoopEmulator.exe"
+        }) || modern.WorkingDirectory != newVersion)
+        throw new Exception("GameLoop 7 launcher arguments incorrect");
+    var classic = PubgLauncherService.CreateStartInfo(legacy);
+    if (!classic.ArgumentList.SequenceEqual(new[]
+        { "-startpkg", "com.tencent.ig", "-from", "DesktopLink" }))
+        throw new Exception("Legacy GameLoop launcher arguments incorrect");
+    bool rejected = false;
+    try { PubgLauncherService.CreateStartInfo(Path.Combine(root, "other.exe")); }
+    catch (InvalidOperationException) { rejected = true; }
+    if (!rejected)
+        throw new Exception("Unsupported PUBG launcher was accepted");
+}
+
+void CheckKeymapFiles()
+{
+    string source = Path.Combine(directory, "keymap.txt");
+    string output = Path.Combine(directory, "keymap-edited.txt");
+    const string xml = """
+        <KeyMapFileData><Screenshot><RawData>image-data</RawData></Screenshot>
+        <Item ApkName="com.tencent.ig"><KeyMapMode><KeyMapSolution>
+        <KeyMapping ItemName="A" AsciiCode="65" Description="action"><Extra Value="kept"/></KeyMapping>
+        <KeyMapping ItemName="Shift" AsciiCode="16" KeyName="Custom"/>
+        <KeyMappingEx ItemName="B" AsciiCode="66" Type="Macro"/>
+        </KeyMapSolution></KeyMapMode></Item></KeyMapFileData>
+        """;
+    File.WriteAllText(source, xml);
+    GameLoopKeymapDocument document = GameLoopKeymapDocument.Load(source);
+    if (document.Entries.Count != 2 || !document.Entries[0].IsEditable
+        || document.Entries[1].IsEditable)
+        throw new Exception("Keymap entries not filtered correctly");
+    document.Entries[0].Key = "Z";
+    document.Entries[0].Apply();
+    document.Entries[0].Key = "A";
+    document.Entries[0].Apply();
+    string reverted = Path.Combine(directory, "keymap-reverted.txt");
+    document.SaveCopy(source, reverted);
+    if (!File.ReadAllText(reverted).Contains("ItemName=\"A\" AsciiCode=\"65\""))
+        throw new Exception("Restoring original key failed");
+    document.Entries[0].Key = "Q";
+    document.Entries[0].Apply();
+    document.SaveCopy(source, output);
+    string saved = File.ReadAllText(output);
+    if (!saved.Contains("ItemName=\"Q\" AsciiCode=\"81\"")
+        || !saved.Contains("image-data") || !saved.Contains("Value=\"kept\"")
+        || !saved.Contains("ItemName=\"B\" AsciiCode=\"66\" Type=\"Macro\"")
+        || File.ReadAllText(source) != xml)
+        throw new Exception("Keymap save changed unrelated content or source");
+    bool rejected = false;
+    try { document.SaveCopy(source, source); }
+    catch (InvalidOperationException) { rejected = true; }
+    if (!rejected)
+        throw new Exception("Keymap save accepted source as destination");
+    rejected = false;
+    try { document.SaveCopy(source, output); }
+    catch (IOException) { rejected = true; }
+    if (!rejected)
+        throw new Exception("Keymap save overwrote an existing file");
+    document.Entries[0].Key = "!";
+    rejected = false;
+    try { document.Entries[0].Apply(); }
+    catch (InvalidDataException) { rejected = true; }
+    if (!rejected)
+        throw new Exception("Unsupported key was accepted");
+}
+
 void CheckAndroidPackageDetection()
 {
+    if (!GameLoopGameDetector.IsGameLoopProductName("TenStore Android Connect")
+        || !GameLoopGameDetector.IsGameLoopProductName("gameloop")
+        || GameLoopGameDetector.IsGameLoopProductName("Other Android Emulator"))
+        throw new Exception("GameLoop product name detection failed");
+
+    string installRoot = Path.Combine(directory, "Tencent", "GameLoop");
+    string versionDirectory = Path.Combine(
+        installRoot, "Application", "7.0.176.0");
+    string versionAdb = Path.Combine(versionDirectory, "adb.exe");
+    string engineAdb = Path.Combine(versionDirectory, "Engine", "Android", "adb.exe");
+    string nonVersionDirectory = Path.Combine(installRoot, "Application", "backup");
+    Directory.CreateDirectory(Path.GetDirectoryName(engineAdb)!);
+    Directory.CreateDirectory(nonVersionDirectory);
+    File.WriteAllText(versionAdb, "");
+    File.WriteAllText(engineAdb, "");
+    File.WriteAllText(Path.Combine(nonVersionDirectory, "adb.exe"), "");
+    var candidates = GameLoopGameDetector.FindAdbPathsInDirectories([installRoot]);
+    if (candidates.Count != 2 || !candidates.Contains(versionAdb)
+        || !candidates.Contains(engineAdb))
+        throw new Exception("Versioned GameLoop ADB discovery failed");
+
     GameLoopGameDetector.AdbDeviceListing listing =
         GameLoopGameDetector.ParseAdbDevices(
         "List of devices attached\r\nemulator-5554\tdevice product:android\r\n" +

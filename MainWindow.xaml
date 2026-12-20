@@ -81,6 +81,7 @@
             </Border>
 
             <Border Grid.Column="1" Style="{StaticResource Card}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel>
                     <TextBlock Text="GAMELOOP DURUMU" Foreground="#9CA3AF" FontWeight="SemiBold"/>
                     <TextBlock x:Name="GameStatusText" Text="GameLoop bulunamadı" FontSize="21" FontWeight="Bold" Margin="0,16,0,8"/>
@@ -106,7 +107,13 @@
                             Height="38" Margin="0,16,0,0"
                             Background="#2563EB" Foreground="White"
                             BorderThickness="0" Cursor="Hand"/>
+                    <Button Content="PUBG Mobile'ı aç (ayarları değiştirme)"
+                            Click="LaunchPubg_Click"
+                            Height="38" Margin="0,8,0,0"
+                            Background="#374151" Foreground="White"
+                            BorderThickness="0" Cursor="Hand"/>
                 </StackPanel>
+                </ScrollViewer>
             </Border>
 
             <Border Grid.Column="2" Style="{StaticResource Card}">
@@ -265,6 +272,12 @@
                     <TextBlock Text="* 90/120 FPS GameLoop, oyun sürümü ve cihaz tarafından sınırlandırılabilir; seçim değeri FPS garantisi değildir."
                                Foreground="#FBBF24" TextWrapping="Wrap"
                                Margin="0,12,0,0"/>
+                    <Button Content="Tuş düzeni dosyasını aç"
+                            Click="OpenKeymap_Click"
+                            Height="34" Margin="0,12,0,0"
+                            HorizontalAlignment="Left"
+                            Background="#374151" Foreground="White"
+                            BorderThickness="0" Cursor="Hand"/>
                     <Button x:Name="FindGameLoopSettingsButton"
                             Content="GameLoop ayarlarını otomatik bul"
                             Click="FindGameLoopSettings_Click"

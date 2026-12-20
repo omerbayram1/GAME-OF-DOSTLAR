@@ -49,6 +49,7 @@ public partial class MainWindow : Window
             var loadedSettings = UserSettings.Load();
             _settings.GameLoopExecutablePath =
                 loadedSettings.GameLoopExecutablePath;
+            _settings.PubgLauncherPath = loadedSettings.PubgLauncherPath;
             _settings.SelectedProfile = loadedSettings.SelectedProfile;
             _settings.SelectedResolution = loadedSettings.SelectedResolution;
             _settings.SelectedDpi = loadedSettings.SelectedDpi;
@@ -288,6 +289,83 @@ public partial class MainWindow : Window
         finally
         {
             _gameDetectionInProgress = false;
+        }
+    }
+
+    private void OpenKeymap_Click(object sender, RoutedEventArgs e)
+    {
+        var window = new KeymapWindow { Owner = this };
+        window.ShowDialog();
+    }
+
+    private void LaunchPubg_Click(object sender, RoutedEventArgs e)
+    {
+        string? path = _settings.PubgLauncherPath;
+        if (string.IsNullOrWhiteSpace(path)
+            || !PubgLauncherService.IsSupportedLauncher(path))
+        {
+            try
+            {
+                path = _configDiscovery.FindPubgLauncherCandidates().FirstOrDefault();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+                                       or System.Security.SecurityException)
+            {
+                MessageBox.Show(this, $"Başlatıcı aranamadı: {ex.Message}",
+                    "Başlatma hatası", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+            if (path is null)
+            {
+                var dialog = new OpenFileDialog
+                {
+                    Title = "GameLoopLauncher.exe veya AppMarket.exe seçin",
+                    Filter = "GameLoop başlatıcısı (*.exe)|*.exe",
+                    FileName = "GameLoopLauncher.exe",
+                    CheckFileExists = true
+                };
+                if (dialog.ShowDialog(this) != true)
+                    return;
+                path = dialog.FileName;
+            }
+
+            if (!PubgLauncherService.IsSupportedLauncher(path))
+            {
+                MessageBox.Show(this,
+                    "GameLoopLauncher.exe veya AppMarket.exe seçin.",
+                    "Geçersiz başlatıcı", MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
+
+            _settings.PubgLauncherPath = path;
+            try
+            {
+                _settings.Save();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, $"Başlatıcı yolu kaydedilemedi: {ex.Message}",
+                    "Ayar kaydetme hatası", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        try
+        {
+            using Process? launcher = Process.Start(
+                PubgLauncherService.CreateStartInfo(path));
+            if (launcher is null)
+                throw new InvalidOperationException("Başlatıcı çalıştırılamadı.");
+            FooterText.Text =
+                "PUBG Mobile başlatma isteği gönderildi; oyunun açıldığını GameLoop'ta doğrulayın.";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException
+                                   or System.ComponentModel.Win32Exception
+                                   or IOException or UnauthorizedAccessException
+                                   or System.Security.SecurityException)
+        {
+            MessageBox.Show(this, $"PUBG Mobile başlatılamadı: {ex.Message}",
+                "Başlatma hatası", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
