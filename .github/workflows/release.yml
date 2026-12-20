@@ -43,8 +43,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:GITHUB_REF_NAME `
-            dist/GameOfDOSTLAR-win-x64.zip `
-            dist/update-manifest.json `
-            --title "GameOfDOSTLAR $env:GITHUB_REF_NAME" `
-            --generate-notes
+          $tag = $env:GITHUB_REF_NAME
+          $assets = @(
+            "dist/GameOfDOSTLAR-win-x64.zip",
+            "dist/update-manifest.json"
+          )
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $assets --repo $env:GITHUB_REPOSITORY --clobber
+          } else {
+            gh release create $tag $assets `
+              --repo $env:GITHUB_REPOSITORY `
+              --title "GameOfDOSTLAR $tag" `
+              --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
