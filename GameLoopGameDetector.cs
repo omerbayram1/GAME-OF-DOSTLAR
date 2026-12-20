@@ -16,7 +16,8 @@ internal sealed record InstalledPubgMobile(
 internal sealed record GameLoopDetectionResult(
     bool GameLoopRunning,
     string? EmulatorDevice,
-    InstalledPubgMobile? Game);
+    InstalledPubgMobile? Game,
+    string Diagnostic);
 
 internal sealed class GameLoopGameDetector
 {
@@ -64,52 +65,80 @@ internal sealed class GameLoopGameDetector
 
         if (!gameLoopRunning)
             return new GameLoopDetectionResult(
-                false, null, FindOfflineInstalledGame());
+                false, null, FindOfflineInstalledGame(),
+                "GameLoop işlemi çalışmıyor; yalnızca yerel kayıtlar ve önbellek kontrol edildi.");
 
-        foreach (string adbPath in FindAdbPaths())
+        string[] adbPaths = FindAdbPaths().Take(6).ToArray();
+        if (adbPaths.Length == 0)
+        {
+            return new GameLoopDetectionResult(
+                true, null, null,
+                "GameLoop çalışıyor ancak kurulum klasörlerinde adb.exe bulunamadı. GameLoop kurulum konumunu seçip yeniden tarayın.");
+        }
+
+        var diagnostics = new List<string>();
+        var connectedDevices = new List<string>();
+        int scannedDevices = 0;
+        foreach (string adbPath in adbPaths)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
                 string devicesOutput = await RunAdbAsync(
                     adbPath, cancellationToken, "devices");
-                string[] devices = devicesOutput
-                    .Split(new[] { "\r\n", "\n" },
-                        StringSplitOptions.RemoveEmptyEntries)
-                    .Skip(1)
-                    .Where(line => line.EndsWith("\tdevice",
-                        StringComparison.Ordinal))
-                    .Select(line => line.Split('\t')[0])
-                    .Take(4)
-                    .ToArray();
+                AdbDeviceListing listing = ParseAdbDevices(devicesOutput);
+                connectedDevices.AddRange(listing.Devices);
+                if (listing.Unauthorized > 0)
+                    diagnostics.Add($"ADB {Path.GetFileName(adbPath)}: {listing.Unauthorized} cihaz yetkisiz.");
+                if (listing.Offline > 0)
+                    diagnostics.Add($"ADB {Path.GetFileName(adbPath)}: {listing.Offline} cihaz çevrimdışı.");
 
-                foreach (string device in devices)
+                foreach (string device in listing.Devices)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    scannedDevices++;
+                    string qemuProperty = "";
+                    try
+                    {
+                        qemuProperty = await RunAdbAsync(
+                            adbPath, cancellationToken,
+                            "-s", device, "shell", "getprop", "ro.kernel.qemu");
+                    }
+                    catch (Exception ex) when (ex is IOException
+                                               or InvalidOperationException
+                                               or Win32Exception
+                                               or TimeoutException
+                                               or UnauthorizedAccessException)
+                    {
+                        diagnostics.Add(
+                            $"ADB {Path.GetFileName(adbPath)} cihaz {device}: Android sanallaştırma durumu okunamadı.");
+                    }
+
                     string packages = await RunAdbAsync(
                         adbPath, cancellationToken,
                         "-s", device, "shell", "pm", "list", "packages");
 
-                    foreach (string packageLine in packages.Split(
-                                 new[] { "\r\n", "\n" },
-                                 StringSplitOptions.RemoveEmptyEntries))
+                    if (!ContainsAndroidPackageEntries(packages))
                     {
-                        const string prefix = "package:";
-                        if (!packageLine.StartsWith(prefix,
-                                StringComparison.Ordinal))
-                            continue;
-
-                        string packageName = packageLine[prefix.Length..].Trim();
-                        if (PubgPackages.TryGetValue(packageName,
-                                out string? region))
-                        {
-                            return new GameLoopDetectionResult(
-                                true, device,
-                                new InstalledPubgMobile(
-                                    region, packageName,
-                                    "GameLoop Android paket listesi"));
-                        }
+                        diagnostics.Add(
+                            $"ADB {Path.GetFileName(adbPath)} cihaz {device}: Android paket yöneticisi boş veya hatalı yanıt verdi.");
+                        continue;
                     }
+
+                    InstalledPubgMobile? game = FindPubgPackage(packages);
+                    if (game is not null)
+                    {
+                        string virtualization = IsVirtualAndroid(qemuProperty)
+                            ? "Android sanallaştırma doğrulandı"
+                            : "Android paket listesi bulundu; sanallaştırma özelliği doğrulanamadı";
+                        return new GameLoopDetectionResult(
+                            true, device,
+                            game with { DetectionSource = $"{virtualization} • paket listesi" },
+                            $"PUBG paketi {Path.GetFileName(adbPath)} ile Android paket listesinden bulundu.");
+                    }
+
+                    diagnostics.Add(
+                        $"ADB {Path.GetFileName(adbPath)} cihaz {device}: Android paket listelendi, desteklenen PUBG paketi bulunamadı.");
                 }
             }
             catch (OperationCanceledException)
@@ -119,14 +148,91 @@ internal sealed class GameLoopGameDetector
             catch (Exception ex) when (ex is IOException
                                        or InvalidOperationException
                                        or System.ComponentModel.Win32Exception
-                                       or TimeoutException)
+                                       or TimeoutException
+                                       or UnauthorizedAccessException)
             {
-                // Continue to other known GameLoop ADB locations.
+                diagnostics.Add($"ADB {Path.GetFileName(adbPath)}: {LimitDiagnostic(ex.Message)}");
             }
         }
 
+        string diagnostic = scannedDevices == 0
+            ? diagnostics.Count == 0
+                ? $"GameLoop bulundu, ancak ADB bağlı cihaz bildirmedi. Taranan ADB: {adbPaths.Length}."
+                : string.Join(" ", diagnostics.Distinct().Take(4))
+            : $"Android paket listesi sorgulandı; {scannedDevices} cihazda desteklenen PUBG paketi bulunamadı. " +
+              string.Join(" ", diagnostics.Distinct().Take(3));
+
         return new GameLoopDetectionResult(
-            true, null, FindOfflineInstalledGame());
+            true, connectedDevices.FirstOrDefault(), null, diagnostic);
+    }
+
+    internal static AdbDeviceListing ParseAdbDevices(string output)
+    {
+        var devices = new List<string>();
+        int unauthorized = 0;
+        int offline = 0;
+
+        foreach (string line in output.Split(
+                     new[] { "\r\n", "\n" },
+                     StringSplitOptions.RemoveEmptyEntries).Skip(1))
+        {
+            string[] fields = line.Split((char[]?)null,
+                StringSplitOptions.RemoveEmptyEntries);
+            if (fields.Length < 2)
+                continue;
+
+            switch (fields[1].Trim())
+            {
+                case "device":
+                    if (devices.Count < 8)
+                        devices.Add(fields[0]);
+                    break;
+                case "unauthorized":
+                    unauthorized++;
+                    break;
+                case "offline":
+                    offline++;
+                    break;
+            }
+        }
+
+        return new AdbDeviceListing(devices, unauthorized, offline);
+    }
+
+    internal static InstalledPubgMobile? FindPubgPackage(string output)
+    {
+        foreach (string line in output.Split(
+                     new[] { "\r\n", "\n" },
+                     StringSplitOptions.RemoveEmptyEntries))
+        {
+            const string prefix = "package:";
+            string packageName = line.Trim();
+            if (!packageName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            packageName = packageName[prefix.Length..].Trim();
+            if (PubgPackages.TryGetValue(packageName, out string? region))
+                return new InstalledPubgMobile(region, packageName, "");
+        }
+
+        return null;
+    }
+
+    internal static bool IsVirtualAndroid(string propertyValue) =>
+        string.Equals(propertyValue.Trim(), "1",
+            StringComparison.OrdinalIgnoreCase);
+
+    private static bool ContainsAndroidPackageEntries(string output) =>
+        output.Split(new[] { "\r\n", "\n" },
+                StringSplitOptions.RemoveEmptyEntries)
+            .Any(line => line.TrimStart().StartsWith(
+                "package:", StringComparison.OrdinalIgnoreCase));
+
+    private static string LimitDiagnostic(string message)
+    {
+        string compact = string.Join(" ", message.Split(
+            (char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return compact.Length <= 220 ? compact : compact[..220] + "...";
     }
 
     private static InstalledPubgMobile? FindOfflineInstalledGame()
@@ -214,6 +320,14 @@ internal sealed class GameLoopGameDetector
         var installDirectories = new HashSet<string>(
             StringComparer.OrdinalIgnoreCase);
 
+        foreach (string processDirectory in GetRunningGameLoopDirectories())
+        {
+            AddInstallDirectoryAndVariants(installDirectories, processDirectory);
+            string? parent = Directory.GetParent(processDirectory)?.FullName;
+            if (parent is not null)
+                AddInstallDirectoryAndVariants(installDirectories, parent);
+        }
+
         string programFiles = Environment.GetFolderPath(
             Environment.SpecialFolder.ProgramFiles);
         string programFilesX86 = Environment.GetFolderPath(
@@ -227,13 +341,19 @@ internal sealed class GameLoopGameDetector
                          Environment.SpecialFolder.CommonApplicationData)
                  }.Where(path => !string.IsNullOrWhiteSpace(path)))
         {
-            installDirectories.Add(Path.Combine(
-                baseDirectory, "TxGameAssistant"));
-            installDirectories.Add(Path.Combine(
-                baseDirectory, "Tencent", "TxGameAssistant"));
-            installDirectories.Add(Path.Combine(baseDirectory, "GameLoop"));
+            AddInstallDirectoryAndVariants(installDirectories,
+                Path.Combine(baseDirectory, "TxGameAssistant"));
+            AddInstallDirectoryAndVariants(installDirectories,
+                Path.Combine(baseDirectory, "Tencent", "TxGameAssistant"));
+            AddInstallDirectoryAndVariants(installDirectories,
+                Path.Combine(baseDirectory, "GameLoop"));
         }
 
+        foreach (RegistryHive hive in new[]
+                 {
+                     RegistryHive.LocalMachine,
+                     RegistryHive.CurrentUser
+                 })
         foreach (RegistryView view in new[]
                  {
                      RegistryView.Registry64,
@@ -243,7 +363,7 @@ internal sealed class GameLoopGameDetector
             try
             {
                 using RegistryKey baseKey = RegistryKey.OpenBaseKey(
-                    RegistryHive.LocalMachine, view);
+                    hive, view);
                 foreach (string uiPath in GetRegisteredUiPaths(baseKey))
                     installDirectories.Add(uiPath);
 
@@ -270,14 +390,15 @@ internal sealed class GameLoopGameDetector
                     string installLocation =
                         appKey.GetValue("InstallLocation")?.ToString() ?? "";
                     if (!string.IsNullOrWhiteSpace(installLocation))
-                        installDirectories.Add(installLocation);
+                        AddInstallDirectoryAndVariants(
+                            installDirectories, installLocation);
 
                     string displayIcon =
                         appKey.GetValue("DisplayIcon")?.ToString() ?? "";
                     string iconPath = displayIcon.Split(',')[0].Trim('"');
                     if (File.Exists(iconPath))
-                        installDirectories.Add(
-                            Path.GetDirectoryName(iconPath)!);
+                        AddInstallDirectoryAndVariants(
+                            installDirectories, Path.GetDirectoryName(iconPath)!);
                 }
             }
             catch (System.Security.SecurityException)
@@ -292,18 +413,80 @@ internal sealed class GameLoopGameDetector
 
         foreach (string directory in installDirectories)
         {
-            AddIfExists(candidates, Path.Combine(directory, "adb.exe"));
-            AddIfExists(candidates, Path.Combine(directory, "ui", "adb.exe"));
+            foreach (string relativePath in new[]
+                     {
+                         "adb.exe",
+                         "ui/adb.exe",
+                         "AppMarket/adb.exe",
+                         "AndroidEmulator/adb.exe",
+                         "Engine/adb.exe",
+                         "Engine/Android/adb.exe",
+                         "UI/adb.exe"
+                     })
+                AddIfExists(candidates, Path.Combine(
+                    directory, relativePath.Replace('/', Path.DirectorySeparatorChar)));
+        }
 
-            string? parent = Directory.GetParent(directory)?.FullName;
-            if (parent is not null)
+        return candidates.OrderBy(path => path,
+            StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static IReadOnlyList<string> GetRunningGameLoopDirectories()
+    {
+        var directories = new List<string>();
+        foreach (Process process in Process.GetProcesses())
+        {
+            try
             {
-                AddIfExists(candidates, Path.Combine(parent, "adb.exe"));
-                AddIfExists(candidates, Path.Combine(parent, "ui", "adb.exe"));
+                if (!GameLoopProcesses.Contains(process.ProcessName,
+                        StringComparer.OrdinalIgnoreCase))
+                    continue;
+
+                string? executablePath = process.MainModule?.FileName;
+                if (!string.IsNullOrWhiteSpace(executablePath))
+                {
+                    string? directory = Path.GetDirectoryName(executablePath);
+                    if (directory is not null)
+                        directories.Add(directory);
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException
+                                       or Win32Exception
+                                       or NotSupportedException
+                                       or System.Security.SecurityException)
+            {
+                // Continue with process paths that are accessible to this user.
+            }
+            finally
+            {
+                process.Dispose();
             }
         }
 
-        return candidates;
+        return directories;
+    }
+
+    private static void AddInstallDirectoryAndVariants(
+        ISet<string> directories, string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        string expandedPath = Environment.ExpandEnvironmentVariables(path.Trim().Trim('"'));
+        if (!Directory.Exists(expandedPath))
+            return;
+
+        directories.Add(Path.GetFullPath(expandedPath));
+        foreach (string child in new[]
+                 {
+                     "ui", "UI", "AppMarket", "AndroidEmulator",
+                     "Engine", Path.Combine("Engine", "Android")
+                 })
+        {
+            string candidate = Path.Combine(expandedPath, child);
+            if (Directory.Exists(candidate))
+                directories.Add(Path.GetFullPath(candidate));
+        }
     }
 
     private static void AddIfExists(
@@ -337,7 +520,7 @@ internal sealed class GameLoopGameDetector
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(4));
+        timeout.CancelAfter(TimeSpan.FromSeconds(8));
 
         Task<string> outputTask = process.StandardOutput.ReadToEndAsync(
             timeout.Token);
@@ -366,4 +549,9 @@ internal sealed class GameLoopGameDetector
             throw;
         }
     }
+
+    internal sealed record AdbDeviceListing(
+        IReadOnlyList<string> Devices,
+        int Unauthorized,
+        int Offline);
 }

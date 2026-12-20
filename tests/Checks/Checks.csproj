@@ -9,5 +9,6 @@
   <ItemGroup>
     <Compile Include="../../PowerPlanService.cs" Link="PowerPlanService.cs" />
     <Compile Include="../../GameLoopProfileService.cs" Link="GameLoopProfileService.cs" />
+    <Compile Include="../../GameLoopGameDetector.cs" Link="GameLoopGameDetector.cs" />
   </ItemGroup>
 </Project>

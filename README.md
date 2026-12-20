@@ -3,7 +3,10 @@
 Windows companion for monitoring system resources and choosing manual,
 hardware-aware GameLoop 7.1 / PUBG Mobile settings. When GameLoop is running,
 the app checks its connected Android emulator via the bundled GameLoop ADB
-client and reports recognized PUBG Mobile installations. When GameLoop is
+client discovered from the running processes and registered install paths.
+It reads the Android package list on connected virtual devices and reports
+recognized PUBG Mobile installations, with a manual rescan button and ADB
+diagnostics when no device or package is found. When GameLoop is
 closed, it checks Windows uninstall records and GameLoop's cached game icons;
 cached-icon detections are labeled as potentially stale.
 At startup, it also searches known GameLoop registry and install locations for

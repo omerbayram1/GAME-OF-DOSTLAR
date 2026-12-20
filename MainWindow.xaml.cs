@@ -118,6 +118,12 @@ public partial class MainWindow : Window
         await FindGameLoopSettingsAsync();
     }
 
+    private async void ScanPubgButton_Click(
+        object sender, RoutedEventArgs e)
+    {
+        await RefreshGameDetectionAsync();
+    }
+
     private async Task FindGameLoopSettingsAsync()
     {
         if (_configDiscoveryInProgress || !IsLoaded)
@@ -178,6 +184,10 @@ public partial class MainWindow : Window
             return;
 
         _gameDetectionInProgress = true;
+        ScanPubgButton.IsEnabled = false;
+        PubgStatusText.Text = "Android taranıyor...";
+        PubgDetailText.Text =
+            "GameLoop ADB ile sanal Android cihazındaki paketler kontrol ediliyor.";
         try
         {
             GameLoopDetectionResult result =
@@ -203,8 +213,8 @@ public partial class MainWindow : Window
             {
                 PubgStatusText.Text = "Henüz bulunamadı";
                 PubgDetailText.Text = result.EmulatorDevice is null
-                    ? "Emülatör çalışıyor; ADB cihazı görünmüyor veya oyun kurulu değil."
-                    : $"Emülatör {result.EmulatorDevice} bağlı; desteklenen PUBG Mobile paketi kurulu değil.";
+                    ? result.Diagnostic
+                    : $"Emülatör {result.EmulatorDevice} bağlı. {result.Diagnostic}";
                 return;
             }
         }
@@ -216,6 +226,7 @@ public partial class MainWindow : Window
         finally
         {
             _gameDetectionInProgress = false;
+            ScanPubgButton.IsEnabled = true;
         }
     }
 

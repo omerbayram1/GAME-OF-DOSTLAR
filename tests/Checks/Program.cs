@@ -11,11 +11,46 @@ try
 {
     CheckBackups();
     CheckPowerPlan();
+    CheckAndroidPackageDetection();
     Console.WriteLine("All backup and power plan checks passed.");
 }
 finally
 {
     Directory.Delete(directory, recursive: true);
+}
+
+void CheckAndroidPackageDetection()
+{
+    GameLoopGameDetector.AdbDeviceListing listing =
+        GameLoopGameDetector.ParseAdbDevices(
+        "List of devices attached\r\nemulator-5554\tdevice product:android\r\n" +
+        "127.0.0.1:5555 device product:android\r\nunauthorized-1 unauthorized\r\n" +
+        "offline-1 offline\r\n");
+    if (listing.Devices.Count != 2 || listing.Unauthorized != 1
+        || listing.Offline != 1
+        || listing.Devices[0] != "emulator-5554")
+        throw new Exception("ADB device parsing failed");
+
+    InstalledPubgMobile? global = GameLoopGameDetector.FindPubgPackage(
+        "package:com.example.other\r\n package:com.tencent.ig \r\n");
+    if (global?.Region != "Global" || global.PackageName != "com.tencent.ig")
+        throw new Exception("PUBG Global package parsing failed");
+
+    InstalledPubgMobile? india = GameLoopGameDetector.FindPubgPackage(
+        "package:com.pubg.imobile\r\n");
+    if (india?.Region != "India")
+        throw new Exception("PUBG India package parsing failed");
+
+    if (!GameLoopGameDetector.IsVirtualAndroid(" 1 \r\n")
+        || GameLoopGameDetector.IsVirtualAndroid("0")
+        || GameLoopGameDetector.IsVirtualAndroid(""))
+        throw new Exception("Android virtualization property parsing failed");
+
+    if (GameLoopGameDetector.FindPubgPackage(
+            "package:com.tencent.ig.backup\r\n") is not null
+        || GameLoopGameDetector.FindPubgPackage(
+            "Error: no devices/emulators found\r\n") is not null)
+        throw new Exception("Unknown package was misidentified as PUBG");
 }
 
 void CheckBackups()
