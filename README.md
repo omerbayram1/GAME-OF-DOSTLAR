@@ -51,6 +51,9 @@ Keep `GameOfDOSTLAR.Updater.exe` beside the app so future updates can be install
 The self-contained build includes the .NET runtime; no separate runtime
 installation is needed.
 
+The branded download and release page is published from `docs/` through GitHub
+Pages and shows the latest repository release dynamically.
+
 ## Updates
 
 The app checks the latest GitHub release at startup and every four hours.
