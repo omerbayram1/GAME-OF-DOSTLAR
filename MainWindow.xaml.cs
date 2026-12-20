@@ -18,11 +18,14 @@ public partial class MainWindow : Window
 {
     private readonly DispatcherTimer _timer;
     private readonly DispatcherTimer _updateTimer;
+    private readonly DispatcherTimer _gameDetectionTimer;
     private readonly UserSettings _settings = new();
     private readonly UpdateService _updateService = new();
+    private readonly GameLoopGameDetector _gameLoopGameDetector = new();
     private readonly long _totalRamMb;
     private readonly string _gpuName;
     private ReleaseUpdate? _availableUpdate;
+    private bool _gameDetectionInProgress;
     private PerformanceCounter? _cpuCounter;
     private PerformanceCounter? _availableRamCounter;
 
@@ -72,12 +75,63 @@ public partial class MainWindow : Window
         _updateTimer.Tick += async (_, _) => await CheckForUpdatesAsync();
         _updateTimer.Start();
 
+        _gameDetectionTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(15)
+        };
+        _gameDetectionTimer.Tick += async (_, _) =>
+            await RefreshGameDetectionAsync();
+        _gameDetectionTimer.Start();
+
         RefreshSystem();
     }
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
+        await RefreshGameDetectionAsync();
         await CheckForUpdatesAsync();
+    }
+
+    private async Task RefreshGameDetectionAsync()
+    {
+        if (_gameDetectionInProgress || !IsLoaded)
+            return;
+
+        _gameDetectionInProgress = true;
+        try
+        {
+            GameLoopDetectionResult result =
+                await _gameLoopGameDetector.DetectAsync();
+            if (!result.GameLoopRunning)
+            {
+                PubgStatusText.Text = "Beklemede";
+                PubgDetailText.Text =
+                    "GameLoop'u açınca PUBG Mobile otomatik aranır.";
+                return;
+            }
+
+            if (result.Game is null)
+            {
+                PubgStatusText.Text = "Henüz bulunamadı";
+                PubgDetailText.Text = result.EmulatorDevice is null
+                    ? "Emülatör çalışıyor; ADB cihazı görünmüyor veya oyun kurulu değil."
+                    : $"Emülatör {result.EmulatorDevice} bağlı; desteklenen PUBG Mobile paketi kurulu değil.";
+                return;
+            }
+
+            PubgStatusText.Text = $"Bulundu • {result.Game.Region}";
+            PubgDetailText.Text =
+                $"{result.Game.PackageName} • GameLoop emülatöründe yüklü";
+        }
+        catch (Exception ex)
+        {
+            PubgStatusText.Text = "Algılama başarısız";
+            PubgDetailText.Text = ex.Message;
+        }
+        finally
+        {
+            _gameDetectionInProgress = false;
+        }
     }
 
     private async void UpdateButton_Click(object sender, RoutedEventArgs e)
@@ -578,6 +632,7 @@ public partial class MainWindow : Window
     {
         _timer.Stop();
         _updateTimer.Stop();
+        _gameDetectionTimer.Stop();
         _cpuCounter?.Dispose();
         _availableRamCounter?.Dispose();
         base.OnClosed(e);

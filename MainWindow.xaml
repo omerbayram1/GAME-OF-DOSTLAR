@@ -69,6 +69,15 @@
                     <TextBlock x:Name="GameStatusText" Text="GameLoop bulunamadı" FontSize="21" FontWeight="Bold" Margin="0,16,0,8"/>
                     <TextBlock x:Name="GameDetailText" Text="GameLoop işlemi bekleniyor"
                                Foreground="#9CA3AF" TextWrapping="Wrap"/>
+                    <TextBlock Text="PUBG MOBILE" Foreground="#9CA3AF"
+                               FontWeight="SemiBold" Margin="0,14,0,0"/>
+                    <TextBlock x:Name="PubgStatusText"
+                               Text="Oyun aranıyor..."
+                               FontSize="18" FontWeight="Bold" Margin="0,4,0,0"/>
+                    <TextBlock x:Name="PubgDetailText"
+                               Text="GameLoop emülatörü bekleniyor"
+                               Foreground="#9CA3AF" TextWrapping="Wrap"
+                               Margin="0,4,0,0"/>
                     <TextBlock x:Name="GpuText" Text="GPU: --"
                                Margin="0,16,0,0" TextWrapping="Wrap"/>
                     <Button Content="GameLoop'u Aç / Konum Seç"
