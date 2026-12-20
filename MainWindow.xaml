@@ -43,6 +43,9 @@
                     <TextBlock Text="GameOfDOSTLAR" FontSize="26" FontWeight="SemiBold"/>
                     <TextBlock Text="GameLoop 7.1 ve PUBG Mobile performans profili"
                                Foreground="#9CA3AF" Margin="0,4,0,0"/>
+                    <TextBlock x:Name="VersionText" Text="Sürüm bilgisi yükleniyor"
+                               Foreground="#6B7280" FontSize="11"
+                               Margin="0,3,0,0"/>
                 </StackPanel>
             </DockPanel>
         </StackPanel>
@@ -92,12 +95,10 @@
                                Text="GameLoop emülatörü bekleniyor"
                                Foreground="#9CA3AF" TextWrapping="Wrap"
                                Margin="0,4,0,0"/>
-                    <Button x:Name="ScanPubgButton"
-                            Content="Android içinde PUBG Mobile'ı yeniden tara"
-                            Click="ScanPubgButton_Click"
-                            Height="34" Margin="0,8,0,0"
-                            Background="#374151" Foreground="White"
-                            BorderThickness="0" Cursor="Hand"/>
+                    <TextBlock x:Name="PriorityStatusText"
+                               Text="GameLoop/PUBG süreçleri bekleniyor"
+                               Foreground="#9CA3AF" TextWrapping="Wrap"
+                               Margin="0,8,0,0"/>
                     <TextBlock x:Name="GpuText" Text="GPU: --"
                                Margin="0,16,0,0" TextWrapping="Wrap"/>
                     <Button Content="GameLoop'u Aç / Konum Seç"

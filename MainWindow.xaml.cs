@@ -20,14 +20,17 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _timer;
     private readonly DispatcherTimer _updateTimer;
     private readonly DispatcherTimer _gameDetectionTimer;
+    private readonly DispatcherTimer _priorityTimer;
     private readonly UserSettings _settings = new();
     private readonly UpdateService _updateService = new();
     private readonly GameLoopGameDetector _gameLoopGameDetector = new();
+    private readonly GameLoopPriorityService _gameLoopPriorityService = new();
     private readonly GameLoopConfigDiscovery _configDiscovery = new();
     private readonly long _totalRamMb;
     private readonly string _gpuName;
     private ReleaseUpdate? _availableUpdate;
     private bool _gameDetectionInProgress;
+    private bool _priorityApplicationInProgress;
     private bool _configDiscoveryInProgress;
     private PerformanceCounter? _cpuCounter;
     private PerformanceCounter? _availableRamCounter;
@@ -36,6 +39,11 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        string version = typeof(MainWindow).Assembly.GetName().Version?
+            .ToString(3) ?? "bilinmiyor";
+        VersionText.Text = $"Sürüm {version}";
+        Title = $"GameOfDOSTLAR v{version}";
+
         try
         {
             var loadedSettings = UserSettings.Load();
@@ -101,27 +109,82 @@ public partial class MainWindow : Window
             await RefreshGameDetectionAsync();
         _gameDetectionTimer.Start();
 
+        _priorityTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(5)
+        };
+        _priorityTimer.Tick += async (_, _) =>
+            await RefreshGameLoopPriorityAsync();
+        _priorityTimer.Start();
+
         RefreshSystem();
     }
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
+        try
+        {
+            WindowsStartupService.Enable();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this,
+                $"Windows başlangıç ayarı etkinleştirilemedi: {ex.Message}",
+                "Başlangıç ayarı", MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+
         RefreshBackupList();
+        await RefreshGameLoopPriorityAsync();
         await RefreshGameDetectionAsync();
         await FindGameLoopSettingsAsync();
         await CheckForUpdatesAsync();
+    }
+
+    private async Task RefreshGameLoopPriorityAsync()
+    {
+        if (_priorityApplicationInProgress || !IsLoaded)
+            return;
+
+        _priorityApplicationInProgress = true;
+        try
+        {
+            PriorityApplyResult result = await Task.Run(
+                _gameLoopPriorityService.ApplyHighPriority);
+            if (result.HighPriorityCount > 0)
+            {
+                PriorityStatusText.Text =
+                    $"GameLoop/PUBG süreçleri: Yüksek öncelik ({result.HighPriorityCount})";
+                if (result.Failures.Count > 0)
+                    PriorityStatusText.Text +=
+                        $" • Bazı süreçlerde uygulanamadı: {result.Failures[0]}";
+            }
+            else if (result.Failures.Count > 0)
+            {
+                PriorityStatusText.Text =
+                    $"Yüksek öncelik uygulanamadı: {result.Failures[0]}";
+            }
+            else
+            {
+                PriorityStatusText.Text =
+                    "GameLoop/PUBG süreçleri bekleniyor; bulunduğunda yüksek öncelik verilecek.";
+            }
+        }
+        catch (Exception ex)
+        {
+            PriorityStatusText.Text =
+                $"Süreç önceliği ayarlanamadı: {ex.Message}";
+        }
+        finally
+        {
+            _priorityApplicationInProgress = false;
+        }
     }
 
     private async void FindGameLoopSettings_Click(
         object sender, RoutedEventArgs e)
     {
         await FindGameLoopSettingsAsync();
-    }
-
-    private async void ScanPubgButton_Click(
-        object sender, RoutedEventArgs e)
-    {
-        await RefreshGameDetectionAsync();
     }
 
     private async Task FindGameLoopSettingsAsync()
@@ -184,10 +247,9 @@ public partial class MainWindow : Window
             return;
 
         _gameDetectionInProgress = true;
-        ScanPubgButton.IsEnabled = false;
         PubgStatusText.Text = "Android taranıyor...";
         PubgDetailText.Text =
-            "GameLoop ADB ile sanal Android cihazındaki paketler kontrol ediliyor.";
+            "PUBG, sanal Android ve GameLoop oyun önbelleğinde otomatik aranıyor.";
         try
         {
             GameLoopDetectionResult result =
@@ -226,7 +288,6 @@ public partial class MainWindow : Window
         finally
         {
             _gameDetectionInProgress = false;
-            ScanPubgButton.IsEnabled = true;
         }
     }
 
@@ -254,7 +315,8 @@ public partial class MainWindow : Window
             UpdateService.StartUpdater(
                 package.UpdaterPath,
                 package.PackagePath,
-                _availableUpdate.Sha256);
+                _availableUpdate.Sha256,
+                _availableUpdate.BaseVersion);
             Close();
         }
         catch (Exception ex)

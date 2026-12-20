@@ -71,14 +71,19 @@ internal sealed class GameLoopGameDetector
         string[] adbPaths = FindAdbPaths().Take(6).ToArray();
         if (adbPaths.Length == 0)
         {
+            InstalledPubgMobile? cachedGame =
+                FindCachedInstalledGame(GetGameLoopInstallDirectories());
             return new GameLoopDetectionResult(
-                true, null, null,
-                "GameLoop çalışıyor ancak kurulum klasörlerinde adb.exe bulunamadı. GameLoop kurulum konumunu seçip yeniden tarayın.");
+                true, null, cachedGame,
+                cachedGame is null
+                    ? "GameLoop çalışıyor ancak ADB bağlantısı yok ve PUBG için kurulum önbelleği bulunamadı. Otomatik tarama sürüyor."
+                    : "Android ADB şu anda erişilemiyor; GameLoop oyun önbelleğinde PUBG kaydı bulundu, önbellek kaydı eski olabilir.");
         }
 
         var diagnostics = new List<string>();
         var connectedDevices = new List<string>();
         int scannedDevices = 0;
+        int readablePackageLists = 0;
         foreach (string adbPath in adbPaths)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -86,6 +91,13 @@ internal sealed class GameLoopGameDetector
             {
                 string devicesOutput = await RunAdbAsync(
                     adbPath, cancellationToken, "devices");
+                if (!IsGameLoopAdbServer(adbPath))
+                {
+                    diagnostics.Add(
+                        $"ADB sunucusu GameLoop kurulumundan çalışmıyor; bağlı Android cihazları GameLoop taraması dışında bırakıldı.");
+                    continue;
+                }
+
                 AdbDeviceListing listing = ParseAdbDevices(devicesOutput);
                 connectedDevices.AddRange(listing.Devices);
                 if (listing.Unauthorized > 0)
@@ -96,7 +108,6 @@ internal sealed class GameLoopGameDetector
                 foreach (string device in listing.Devices)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    scannedDevices++;
                     string qemuProperty = "";
                     try
                     {
@@ -114,6 +125,14 @@ internal sealed class GameLoopGameDetector
                             $"ADB {Path.GetFileName(adbPath)} cihaz {device}: Android sanallaştırma durumu okunamadı.");
                     }
 
+                    if (!IsGameLoopVirtualAndroid(qemuProperty))
+                    {
+                        diagnostics.Add(
+                            $"ADB cihaz {device}: GameLoop sanal Android olduğu doğrulanamadı; PUBG paket taraması atlandı.");
+                        continue;
+                    }
+
+                    scannedDevices++;
                     string packages = await RunAdbAsync(
                         adbPath, cancellationToken,
                         "-s", device, "shell", "pm", "list", "packages");
@@ -125,15 +144,18 @@ internal sealed class GameLoopGameDetector
                         continue;
                     }
 
-                    InstalledPubgMobile? game = FindPubgPackage(packages);
+                    readablePackageLists++;
+                    InstalledPubgMobile? game =
+                        FindGameLoopPubgPackage(packages, qemuProperty);
                     if (game is not null)
                     {
-                        string virtualization = IsVirtualAndroid(qemuProperty)
-                            ? "Android sanallaştırma doğrulandı"
-                            : "Android paket listesi bulundu; sanallaştırma özelliği doğrulanamadı";
                         return new GameLoopDetectionResult(
                             true, device,
-                            game with { DetectionSource = $"{virtualization} • paket listesi" },
+                            game with
+                            {
+                                DetectionSource =
+                                    "GameLoop sanal Android doğrulandı • paket listesi"
+                            },
                             $"PUBG paketi {Path.GetFileName(adbPath)} ile Android paket listesinden bulundu.");
                     }
 
@@ -161,6 +183,19 @@ internal sealed class GameLoopGameDetector
                 : string.Join(" ", diagnostics.Distinct().Take(4))
             : $"Android paket listesi sorgulandı; {scannedDevices} cihazda desteklenen PUBG paketi bulunamadı. " +
               string.Join(" ", diagnostics.Distinct().Take(3));
+
+        if (readablePackageLists == 0)
+        {
+            InstalledPubgMobile? cachedGame =
+                FindCachedInstalledGame(GetGameLoopInstallDirectories());
+            if (cachedGame is not null)
+            {
+                return new GameLoopDetectionResult(
+                    true, connectedDevices.FirstOrDefault(),
+                    cachedGame,
+                    $"{diagnostic} GameLoop oyun önbelleğinde PUBG kaydı bulundu; ADB doğrulaması bekleniyor.");
+            }
+        }
 
         return new GameLoopDetectionResult(
             true, connectedDevices.FirstOrDefault(), null, diagnostic);
@@ -218,8 +253,23 @@ internal sealed class GameLoopGameDetector
         return null;
     }
 
+    internal static InstalledPubgMobile? FindGameLoopPubgPackage(
+        string packageOutput, string qemuProperty) =>
+        IsGameLoopVirtualAndroid(qemuProperty)
+            ? FindPubgPackage(packageOutput)
+            : null;
+
     internal static bool IsVirtualAndroid(string propertyValue) =>
         string.Equals(propertyValue.Trim(), "1",
+            StringComparison.OrdinalIgnoreCase);
+
+    internal static bool IsGameLoopVirtualAndroid(string qemuProperty) =>
+        IsVirtualAndroid(qemuProperty);
+
+    internal static bool IsGameLoopAdbServerPath(
+        string adbClientPath, string adbServerPath) =>
+        string.Equals(Path.GetFullPath(adbClientPath),
+            Path.GetFullPath(adbServerPath),
             StringComparison.OrdinalIgnoreCase);
 
     private static bool ContainsAndroidPackageEntries(string output) =>
@@ -253,8 +303,7 @@ internal sealed class GameLoopGameDetector
                 {
                     using RegistryKey baseKey =
                         RegistryKey.OpenBaseKey(hive, view);
-                    foreach ((string packageName, string region)
-                             in PubgPackages)
+                    foreach ((string packageName, string region) in PubgPackages)
                     {
                         using RegistryKey? appKey = baseKey.OpenSubKey(
                             $@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{packageName}");
@@ -267,33 +316,107 @@ internal sealed class GameLoopGameDetector
                                 "Windows/GameLoop kaldırma kaydı");
                         }
                     }
-
-                    foreach (string uiPath in GetRegisteredUiPaths(baseKey))
-                    {
-                        foreach ((string packageName, string region)
-                                 in PubgPackages)
-                        {
-                            string iconPath = Path.Combine(
-                                uiPath, "Icons", packageName, "Game.Ico");
-                            if (File.Exists(iconPath))
-                            {
-                                return new InstalledPubgMobile(
-                                    region, packageName,
-                                    "GameLoop simge önbelleği (oyun kapalı; kayıt eski olabilir)");
-                            }
-                        }
-                    }
                 }
                 catch (Exception ex) when (ex is System.Security.SecurityException
                                            or UnauthorizedAccessException
                                            or IOException)
                 {
-                    // Keep checking other registry views and known markers.
+                    // Continue through the remaining registry views.
+                }
+            }
+        }
+
+        return FindCachedInstalledGame(GetGameLoopInstallDirectories());
+    }
+
+    private static InstalledPubgMobile? FindCachedInstalledGame(
+        IEnumerable<string> installDirectories)
+    {
+        foreach (string installDirectory in installDirectories)
+        {
+            foreach (string uiDirectory in new[]
+                     {
+                         installDirectory,
+                         Path.Combine(installDirectory, "ui"),
+                         Path.Combine(installDirectory, "UI")
+                     }.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                foreach ((string packageName, string region) in PubgPackages)
+                {
+                    string iconPath = Path.Combine(
+                        uiDirectory, "Icons", packageName, "Game.Ico");
+                    if (File.Exists(iconPath))
+                    {
+                        return new InstalledPubgMobile(
+                            region, packageName,
+                            "GameLoop oyun önbelleği (ADB doğrulaması yok; kayıt eski olabilir)");
+                    }
                 }
             }
         }
 
         return null;
+    }
+
+    private static IEnumerable<string> GetGameLoopInstallDirectories()
+    {
+        var directories = new HashSet<string>(
+            StringComparer.OrdinalIgnoreCase);
+        foreach (string processDirectory in GetRunningGameLoopDirectories())
+        {
+            AddInstallDirectoryAndVariants(directories, processDirectory);
+            string? parent = Directory.GetParent(processDirectory)?.FullName;
+            if (parent is not null)
+                AddInstallDirectoryAndVariants(directories, parent);
+        }
+
+        foreach (RegistryHive hive in new[]
+                 {
+                     RegistryHive.LocalMachine,
+                     RegistryHive.CurrentUser
+                 })
+        {
+            foreach (RegistryView view in new[]
+                     {
+                         RegistryView.Registry64,
+                         RegistryView.Registry32
+                     })
+            {
+                try
+                {
+                    using RegistryKey baseKey =
+                        RegistryKey.OpenBaseKey(hive, view);
+                    foreach (string uiPath in GetRegisteredUiPaths(baseKey))
+                        AddInstallDirectoryAndVariants(directories, uiPath);
+                }
+                catch (Exception ex) when (ex is System.Security.SecurityException
+                                           or UnauthorizedAccessException
+                                           or IOException)
+                {
+                    // Continue through other registry views.
+                }
+            }
+        }
+
+        foreach (string baseDirectory in new[]
+                 {
+                     Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                     Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                     Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData)
+                 })
+        {
+            if (string.IsNullOrWhiteSpace(baseDirectory))
+                continue;
+
+            AddInstallDirectoryAndVariants(directories,
+                Path.Combine(baseDirectory, "TxGameAssistant"));
+            AddInstallDirectoryAndVariants(directories,
+                Path.Combine(baseDirectory, "Tencent", "TxGameAssistant"));
+            AddInstallDirectoryAndVariants(directories,
+                Path.Combine(baseDirectory, "GameLoop"));
+        }
+
+        return directories;
     }
 
     private static IEnumerable<string> GetRegisteredUiPaths(
@@ -429,6 +552,33 @@ internal sealed class GameLoopGameDetector
 
         return candidates.OrderBy(path => path,
             StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static bool IsGameLoopAdbServer(string adbPath)
+    {
+        foreach (Process process in Process.GetProcessesByName("adb"))
+        {
+            try
+            {
+                string? serverPath = process.MainModule?.FileName;
+                if (!string.IsNullOrWhiteSpace(serverPath)
+                    && IsGameLoopAdbServerPath(adbPath, serverPath))
+                    return true;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException
+                                       or Win32Exception
+                                       or NotSupportedException
+                                       or System.Security.SecurityException)
+            {
+                // An inaccessible ADB process cannot validate GameLoop ownership.
+            }
+            finally
+            {
+                process.Dispose();
+            }
+        }
+
+        return false;
     }
 
     private static IReadOnlyList<string> GetRunningGameLoopDirectories()

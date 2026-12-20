@@ -14,7 +14,9 @@ namespace PUBG_Performance_Toolkit;
 internal sealed record ReleaseUpdate(
     Version Version,
     string PackageUrl,
-    string Sha256);
+    string Sha256,
+    string? BaseVersion,
+    bool IsDelta);
 
 internal sealed class UpdateService
 {
@@ -22,6 +24,8 @@ internal sealed class UpdateService
         "https://api.github.com/repos/omerbayram1/GAME-OF-DOSTLAR/releases/latest";
     private const string PackageName =
         "GameOfDOSTLAR-win-x64.zip";
+    private const string DeltaPackageName =
+        "GameOfDOSTLAR-delta-win-x64.zip";
     private const string ManifestName = "update-manifest.json";
     private const string UpdaterName =
         "GameOfDOSTLAR.Updater.exe";
@@ -80,10 +84,34 @@ internal sealed class UpdateService
             throw new InvalidDataException(
                 "Güncelleme manifestinin paket adı veya SHA-256 değeri geçersiz.");
 
+        string packageUrl = FindAssetUrl(release, PackageName);
+        string packageSha256 = manifest.Sha256.ToLowerInvariant();
+        bool isDelta = false;
+        string? baseVersion = null;
+        if (!string.IsNullOrWhiteSpace(manifest.BaseVersion)
+            && Normalize(currentVersion).ToString(3)
+                == Normalize(Version.Parse(manifest.BaseVersion)).ToString(3))
+        {
+            if (!string.Equals(manifest.DeltaPackage, DeltaPackageName,
+                    StringComparison.Ordinal)
+                || string.IsNullOrWhiteSpace(manifest.DeltaSha256)
+                || manifest.DeltaSha256.Length != 64
+                || !IsHex(manifest.DeltaSha256))
+                throw new InvalidDataException(
+                    "Güncelleme manifestindeki fark paketi geçersiz.");
+
+            packageUrl = FindAssetUrl(release, DeltaPackageName);
+            packageSha256 = manifest.DeltaSha256.ToLowerInvariant();
+            baseVersion = manifest.BaseVersion;
+            isDelta = true;
+        }
+
         return new ReleaseUpdate(
             releaseVersion,
-            FindAssetUrl(release, PackageName),
-            manifest.Sha256.ToLowerInvariant());
+            packageUrl,
+            packageSha256,
+            baseVersion,
+            isDelta);
     }
 
     public async Task<(string PackagePath, string UpdaterPath)>
@@ -125,14 +153,29 @@ internal sealed class UpdateService
 
         string updaterPath = Path.Combine(workingDirectory, UpdaterName);
         using var archive = ZipFile.OpenRead(packagePath);
-        ZipArchiveEntry updaterEntry = archive.GetEntry(UpdaterName)
-            ?? throw new InvalidDataException(
+        ZipArchiveEntry? updaterEntry = archive.GetEntry(UpdaterName);
+        if (updaterEntry is not null)
+        {
+            await using Stream source = updaterEntry.Open();
+            await using var updaterFile = new FileStream(
+                updaterPath, FileMode.CreateNew, FileAccess.Write,
+                FileShare.None, 81920, useAsync: true);
+            await source.CopyToAsync(updaterFile, cancellationToken);
+        }
+        else if (update.IsDelta)
+        {
+            string installedUpdater = Path.Combine(
+                AppContext.BaseDirectory, UpdaterName);
+            if (!File.Exists(installedUpdater))
+                throw new InvalidDataException(
+                    "Kurulu güncelleyici bulunamadı ve fark paketinde güncelleyici yok.");
+            File.Copy(installedUpdater, updaterPath);
+        }
+        else
+        {
+            throw new InvalidDataException(
                 "Güncelleme paketinde yardımcı güncelleyici bulunamadı.");
-        await using Stream source = updaterEntry.Open();
-        await using var updaterFile = new FileStream(
-            updaterPath, FileMode.CreateNew, FileAccess.Write,
-            FileShare.None, 81920, useAsync: true);
-        await source.CopyToAsync(updaterFile, cancellationToken);
+        }
 
         return (packagePath, updaterPath);
     }
@@ -140,7 +183,8 @@ internal sealed class UpdateService
     public static void StartUpdater(
         string updaterPath,
         string packagePath,
-        string sha256)
+        string sha256,
+        string? baseVersion)
     {
         string? executablePath = Environment.ProcessPath;
         if (string.IsNullOrWhiteSpace(executablePath)
@@ -159,6 +203,7 @@ internal sealed class UpdateService
         startInfo.ArgumentList.Add(executablePath);
         startInfo.ArgumentList.Add(packagePath);
         startInfo.ArgumentList.Add(sha256);
+        startInfo.ArgumentList.Add(baseVersion ?? "");
         if (Process.Start(startInfo) is null)
             throw new InvalidOperationException(
                 "Güncelleme yardımcı uygulaması başlatılamadı.");
@@ -220,5 +265,8 @@ internal sealed class UpdateService
         public string Version { get; set; } = "";
         public string Package { get; set; } = "";
         public string Sha256 { get; set; } = "";
+        public string? BaseVersion { get; set; }
+        public string? DeltaPackage { get; set; }
+        public string? DeltaSha256 { get; set; }
     }
 }

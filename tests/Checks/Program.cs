@@ -12,7 +12,7 @@ try
     CheckBackups();
     CheckPowerPlan();
     CheckAndroidPackageDetection();
-    Console.WriteLine("All backup and power plan checks passed.");
+    Console.WriteLine("All checks passed.");
 }
 finally
 {
@@ -40,6 +40,19 @@ void CheckAndroidPackageDetection()
         "package:com.pubg.imobile\r\n");
     if (india?.Region != "India")
         throw new Exception("PUBG India package parsing failed");
+
+    string pubgPackages = "package:com.tencent.ig\r\n";
+    if (GameLoopGameDetector.FindGameLoopPubgPackage(pubgPackages, "0") is not null
+        || GameLoopGameDetector.FindGameLoopPubgPackage(pubgPackages, "") is not null
+        || GameLoopGameDetector.FindGameLoopPubgPackage(pubgPackages, "1")
+            ?.PackageName != "com.tencent.ig")
+        throw new Exception("PUBG was identified on an unverified Android device");
+
+    string gameloopAdb = Path.Combine(directory, "GameLoop", "adb.exe");
+    if (!GameLoopGameDetector.IsGameLoopAdbServerPath(gameloopAdb, gameloopAdb)
+        || GameLoopGameDetector.IsGameLoopAdbServerPath(
+            gameloopAdb, Path.Combine(directory, "OtherEmulator", "adb.exe")))
+        throw new Exception("ADB server ownership validation failed");
 
     if (!GameLoopGameDetector.IsVirtualAndroid(" 1 \r\n")
         || GameLoopGameDetector.IsVirtualAndroid("0")
