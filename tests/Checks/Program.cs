@@ -21,6 +21,7 @@ try
     CheckAndrowsDiagnostics();
     CheckPubgSaveInspection();
     CheckOfflineAdvisor();
+    CheckUpdateProgress();
     CheckAndroidDisplay().GetAwaiter().GetResult();
     CheckAndroidDiagnostics().GetAwaiter().GetResult();
     Console.WriteLine("All checks passed.");
@@ -28,6 +29,15 @@ try
 finally
 {
     Directory.Delete(directory, recursive: true);
+}
+
+void CheckUpdateProgress()
+{
+    if (new UpdateDownloadProgress(0, 100).Percent != 0
+        || new UpdateDownloadProgress(25, 100).Percent != 25
+        || new UpdateDownloadProgress(150, 100).Percent != 100
+        || new UpdateDownloadProgress(100, 0).Percent != 0)
+        throw new Exception("Update download percentage calculation failed");
 }
 
 async Task CheckAndroidDiagnostics()

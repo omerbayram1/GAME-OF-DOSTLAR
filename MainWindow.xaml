@@ -46,6 +46,14 @@
                     <TextBlock x:Name="VersionText" Text="Sürüm bilgisi yükleniyor"
                                Foreground="#6B7280" FontSize="11"
                                Margin="0,3,0,0"/>
+                    <ProgressBar x:Name="UpdateProgressBar"
+                                 Height="5" Margin="0,7,0,0"
+                                 Minimum="0" Maximum="100"
+                                 Visibility="Collapsed"/>
+                    <TextBlock x:Name="UpdateProgressText"
+                               Foreground="#9CA3AF" FontSize="11"
+                               Margin="0,3,0,0"
+                               Visibility="Collapsed"/>
                 </StackPanel>
             </DockPanel>
         </StackPanel>

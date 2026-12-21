@@ -373,11 +373,29 @@ public partial class MainWindow : Window
             return;
 
         UpdateButton.IsEnabled = false;
+        UpdateProgressBar.Visibility = Visibility.Visible;
+        UpdateProgressText.Visibility = Visibility.Visible;
+        UpdateProgressBar.IsIndeterminate = false;
+        UpdateProgressBar.Value = 0;
+        var progress = new Progress<UpdateDownloadProgress>(download =>
+        {
+            UpdateProgressBar.Value = download.Percent;
+            string downloaded = FormatUpdateSize(download.BytesDownloaded);
+            string total = FormatUpdateSize(download.TotalBytes);
+            UpdateProgressText.Text =
+                $"{download.Percent:0.0}% • {downloaded} / {total}";
+            UpdateButton.Content = $"{download.Percent:0}%";
+            FooterText.Text =
+                $"Güncelleme indiriliyor • {downloaded} / {total} ({download.Percent:0.0}%)";
+        });
         try
         {
-            FooterText.Text = "Güncelleme indiriliyor ve doğrulanıyor...";
+            UpdateProgressText.Text =
+                $"İndiriliyor • toplam {FormatUpdateSize(_availableUpdate.PackageSizeBytes)}";
             var package = await _updateService.DownloadAndVerifyAsync(
-                _availableUpdate);
+                _availableUpdate, progress);
+            UpdateProgressText.Text = "İndirme tamamlandı • SHA-256 doğrulanıyor...";
+            UpdateButton.Content = "Doğrulanıyor...";
             UpdateService.StartUpdater(
                 package.UpdaterPath,
                 package.PackagePath,
@@ -388,6 +406,10 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             FooterText.Text = $"Güncelleme başarısız: {ex.Message}";
+            UpdateProgressBar.Visibility = Visibility.Collapsed;
+            UpdateProgressText.Visibility = Visibility.Collapsed;
+            UpdateButton.Content =
+                $"v{_availableUpdate.Version.ToString(3)} indir • {FormatUpdateSize(_availableUpdate.PackageSizeBytes)}";
             MessageBox.Show(this,
                 $"Güncelleme kurulamadı: {ex.Message}",
                 "Güncelleme hatası", MessageBoxButton.OK,
@@ -416,7 +438,7 @@ public partial class MainWindow : Window
             else
             {
                 UpdateButton.Content =
-                    $"v{_availableUpdate.Version.ToString(3)} indir";
+                    $"v{_availableUpdate.Version.ToString(3)} indir • {FormatUpdateSize(_availableUpdate.PackageSizeBytes)}";
                 FooterText.Text =
                     $"Yeni sürüm hazır: {_availableUpdate.Version.ToString(3)}";
             }
@@ -432,6 +454,12 @@ public partial class MainWindow : Window
         {
             UpdateButton.IsEnabled = true;
         }
+    }
+
+    private static string FormatUpdateSize(long bytes)
+    {
+        const double bytesPerMegabyte = 1024d * 1024d;
+        return $"{bytes / bytesPerMegabyte:0.00} MiB";
     }
 
     private void InitializeCounters()

@@ -105,6 +105,8 @@ The app checks the latest GitHub release at startup and every four hours.
 To publish a release, push a semantic-version tag such as `v1.0.1`. The
 Windows workflow builds the app and updater, creates a ZIP, generates a
 SHA-256 manifest, and publishes both files as release assets.
+When an update is available, its download size is shown; the download UI
+reports live percentage and downloaded/total MiB before SHA-256 verification.
 
 The updater downloads only from this repository's GitHub release, verifies the
 package digest, keeps a backup of replaced executables, and asks before

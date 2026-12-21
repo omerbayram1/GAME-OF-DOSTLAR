@@ -14,9 +14,17 @@ namespace PUBG_Performance_Toolkit;
 internal sealed record ReleaseUpdate(
     Version Version,
     string PackageUrl,
+    long PackageSizeBytes,
     string Sha256,
     string? BaseVersion,
     bool IsDelta);
+
+internal sealed record UpdateDownloadProgress(long BytesDownloaded, long TotalBytes)
+{
+    public double Percent => TotalBytes > 0
+        ? Math.Clamp(BytesDownloaded * 100d / TotalBytes, 0, 100)
+        : 0;
+}
 
 internal sealed class UpdateService
 {
@@ -59,7 +67,7 @@ internal sealed class UpdateService
         if (Normalize(releaseVersion).CompareTo(Normalize(currentVersion)) <= 0)
             return null;
 
-        string manifestUrl = FindAssetUrl(release, ManifestName);
+        string manifestUrl = GetAssetUrl(FindAsset(release, ManifestName), ManifestName);
         string manifestJson = await HttpClient.GetStringAsync(
             manifestUrl, cancellationToken);
         UpdateManifest manifest =
@@ -84,7 +92,9 @@ internal sealed class UpdateService
             throw new InvalidDataException(
                 "Güncelleme manifestinin paket adı veya SHA-256 değeri geçersiz.");
 
-        string packageUrl = FindAssetUrl(release, PackageName);
+        JsonElement packageAsset = FindAsset(release, PackageName);
+        string packageUrl = GetAssetUrl(packageAsset, PackageName);
+        long packageSize = GetAssetSize(packageAsset, PackageName);
         string packageSha256 = manifest.Sha256.ToLowerInvariant();
         bool isDelta = false;
         string? baseVersion = null;
@@ -100,7 +110,9 @@ internal sealed class UpdateService
                 throw new InvalidDataException(
                     "Güncelleme manifestindeki fark paketi geçersiz.");
 
-            packageUrl = FindAssetUrl(release, DeltaPackageName);
+            JsonElement deltaAsset = FindAsset(release, DeltaPackageName);
+            packageUrl = GetAssetUrl(deltaAsset, DeltaPackageName);
+            packageSize = GetAssetSize(deltaAsset, DeltaPackageName);
             packageSha256 = manifest.DeltaSha256.ToLowerInvariant();
             baseVersion = manifest.BaseVersion;
             isDelta = true;
@@ -109,6 +121,7 @@ internal sealed class UpdateService
         return new ReleaseUpdate(
             releaseVersion,
             packageUrl,
+            packageSize,
             packageSha256,
             baseVersion,
             isDelta);
@@ -117,6 +130,7 @@ internal sealed class UpdateService
     public async Task<(string PackagePath, string UpdaterPath)>
         DownloadAndVerifyAsync(
             ReleaseUpdate update,
+            IProgress<UpdateDownloadProgress>? progress = null,
             CancellationToken cancellationToken = default)
     {
         string workingDirectory = Path.Combine(
@@ -131,16 +145,36 @@ internal sealed class UpdateService
                    cancellationToken))
         {
             response.EnsureSuccessStatusCode();
-            if (response.Content.Headers.ContentLength
-                is > MaximumPackageSizeBytes)
+            long totalBytes = update.PackageSizeBytes;
+            if (totalBytes <= 0 || totalBytes > MaximumPackageSizeBytes)
                 throw new InvalidDataException(
                     "Güncelleme paketi izin verilen boyutu aşıyor.");
+            if (response.Content.Headers.ContentLength is long responseLength
+                && responseLength != totalBytes)
+                throw new InvalidDataException(
+                    "GitHub paket boyutu sürüm varlığıyla eşleşmiyor.");
 
             await using var destination = new FileStream(
                 packagePath, FileMode.CreateNew, FileAccess.Write,
                 FileShare.None, 81920, useAsync: true);
-            await response.Content.CopyToAsync(destination,
-                cancellationToken);
+            await using Stream source =
+                await response.Content.ReadAsStreamAsync(cancellationToken);
+            byte[] buffer = new byte[81920];
+            long bytesDownloaded = 0;
+            progress?.Report(new UpdateDownloadProgress(0, totalBytes));
+            int bytesRead;
+            while ((bytesRead = await source.ReadAsync(buffer, cancellationToken)) > 0)
+            {
+                bytesDownloaded = checked(bytesDownloaded + bytesRead);
+                if (bytesDownloaded > totalBytes || bytesDownloaded > MaximumPackageSizeBytes)
+                    throw new InvalidDataException(
+                        "İndirilen paket, GitHub'da bildirilen boyutu aştı.");
+                await destination.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken);
+                progress?.Report(new UpdateDownloadProgress(bytesDownloaded, totalBytes));
+            }
+            if (bytesDownloaded != totalBytes)
+                throw new InvalidDataException(
+                    "İndirilen paket boyutu GitHub'da bildirilen değerle eşleşmiyor.");
         }
 
         await using var packageStream = File.OpenRead(packagePath);
@@ -209,28 +243,41 @@ internal sealed class UpdateService
                 "Güncelleme yardımcı uygulaması başlatılamadı.");
     }
 
-    private static string FindAssetUrl(JsonElement release, string assetName)
+    private static JsonElement FindAsset(JsonElement release, string assetName)
     {
         foreach (JsonElement asset in release.GetProperty("assets").EnumerateArray())
         {
             if (string.Equals(asset.GetProperty("name").GetString(),
                     assetName, StringComparison.Ordinal))
             {
-                string url =
-                    asset.GetProperty("browser_download_url").GetString()
-                    ?? throw new InvalidDataException(
-                        $"GitHub paketi için indirme adresi yok: {assetName}");
-                if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
-                    || uri.Scheme != Uri.UriSchemeHttps
-                    || uri.Host != "github.com")
-                    throw new InvalidDataException(
-                        "Güncelleme adresi güvenli bir GitHub HTTPS bağlantısı değil.");
-                return url;
+                return asset;
             }
         }
 
         throw new InvalidDataException(
             $"GitHub sürümünde gerekli dosya bulunamadı: {assetName}");
+    }
+
+    private static string GetAssetUrl(JsonElement asset, string assetName)
+    {
+        string url = asset.GetProperty("browser_download_url").GetString()
+            ?? throw new InvalidDataException(
+                $"GitHub paketi için indirme adresi yok: {assetName}");
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
+            || uri.Scheme != Uri.UriSchemeHttps || uri.Host != "github.com")
+            throw new InvalidDataException(
+                "Güncelleme adresi güvenli bir GitHub HTTPS bağlantısı değil.");
+        return url;
+    }
+
+    private static long GetAssetSize(JsonElement asset, string assetName)
+    {
+        if (!asset.TryGetProperty("size", out JsonElement sizeElement)
+            || !sizeElement.TryGetInt64(out long size)
+            || size <= 0 || size > MaximumPackageSizeBytes)
+            throw new InvalidDataException(
+                $"GitHub paket boyutu geçersiz: {assetName}");
+        return size;
     }
 
     private static HttpClient CreateHttpClient()
