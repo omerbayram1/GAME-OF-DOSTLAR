@@ -110,6 +110,8 @@
                                Margin="0,8,0,0"/>
                     <TextBlock x:Name="GpuText" Text="GPU: --"
                                Margin="0,16,0,0" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="GpuUsageText" Text="GPU motoru: bekleniyor"
+                               Foreground="#9CA3AF" TextWrapping="Wrap" Margin="0,4,0,0"/>
                     <Button Content="GameLoop'u Aç / Konum Seç"
                             Click="LaunchGameLoop_Click"
                             Height="38" Margin="0,16,0,0"
@@ -198,6 +200,7 @@
                                 <ComboBoxItem Content="1920 × 1080 • FHD" Tag="1920x1080"/>
                                 <ComboBoxItem Content="1920 × 1440 • Tablet 4:3" Tag="1920x1440"/>
                                 <ComboBoxItem Content="2560 × 1440 • QHD" Tag="2560x1440"/>
+                                <ComboBoxItem Content="3840 × 2160 • 4K" Tag="3840x2160"/>
                             </ComboBox>
                         </StackPanel>
                         <StackPanel Grid.Column="1" Margin="6,0,0,6">

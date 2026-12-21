@@ -12,6 +12,7 @@
     <Compile Include="../../GameLoopAndrowsDiagnostics.cs" Link="GameLoopAndrowsDiagnostics.cs" />
     <Compile Include="../../PubgSaveInspection.cs" Link="PubgSaveInspection.cs" />
     <Compile Include="../../OfflinePerformanceAdvisor.cs" Link="OfflinePerformanceAdvisor.cs" />
+    <Compile Include="../../GpuEngineUtilization.cs" Link="GpuEngineUtilization.cs" />
     <Compile Include="../../AndroidDisplayService.cs" Link="AndroidDisplayService.cs" />
     <Compile Include="../../AndroidGameDiagnostics.cs" Link="AndroidGameDiagnostics.cs" />
     <Compile Include="../../GameLoopGameDetector.cs" Link="GameLoopGameDetector.cs" />

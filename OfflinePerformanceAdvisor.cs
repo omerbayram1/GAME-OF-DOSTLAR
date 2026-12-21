@@ -86,7 +86,7 @@ internal sealed class OfflinePerformanceAdvisor
             null => "• GameLoop süreç durumu okunamadı."
         });
         lines.Add("• Windows Oyun Modu'nu ve resmi ekran kartı sürücüsünü kontrol edebilirsiniz.");
-        lines.Add("FPS, GPU kullanımı ve sıcaklık ölçülmüyor.");
+        lines.Add("FPS ve sıcaklık ölçülmüyor; GPU motoru durumu ayrı gösterilir.");
         return string.Join(Environment.NewLine, lines);
     }
 }

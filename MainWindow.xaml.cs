@@ -32,6 +32,7 @@ public partial class MainWindow : Window
     private ReleaseUpdate? _availableUpdate;
     private bool _gameDetectionInProgress;
     private bool _priorityApplicationInProgress;
+    private bool _gpuReadInProgress;
     private bool _configDiscoveryInProgress;
     private bool _androidDisplayInProgress;
     private bool? _advisorGameLoopRunning;
@@ -95,7 +96,11 @@ public partial class MainWindow : Window
         {
             Interval = TimeSpan.FromSeconds(1)
         };
-        _timer.Tick += (_, _) => RefreshSystem();
+        _timer.Tick += async (_, _) =>
+        {
+            RefreshSystem();
+            await RefreshGpuAsync();
+        };
         _timer.Start();
 
         _updateTimer = new DispatcherTimer
@@ -648,6 +653,50 @@ public partial class MainWindow : Window
         }
 
         return "Algılanamadı";
+    }
+
+    private async Task RefreshGpuAsync()
+    {
+        if (_gpuReadInProgress || !IsLoaded)
+            return;
+        _gpuReadInProgress = true;
+        GpuUsageText.Text = "GPU motoru okunuyor...";
+        try
+        {
+            double? usage = await Task.Run(ReadBusiestGpuEngine);
+            GpuUsageText.Text = usage is double value
+                ? $"GPU en yoğun motor: %{value:0} (tüm GPU'lar)"
+                : "GPU motoru: sayaç örneği bulunamadı";
+        }
+        catch (Exception ex)
+        {
+            GpuUsageText.Text = $"GPU motoru okunamadı: {ex.Message}";
+        }
+        finally
+        {
+            _gpuReadInProgress = false;
+        }
+    }
+
+    private static double? ReadBusiestGpuEngine()
+    {
+        using var searcher = new ManagementObjectSearcher(
+            "SELECT Name, UtilizationPercentage FROM Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine");
+        using ManagementObjectCollection results = searcher.Get();
+        var samples = new List<(string Name, ulong Percent)>();
+        foreach (ManagementObject item in results)
+        {
+            using (item)
+            {
+                string name = item["Name"]?.ToString()
+                    ?? throw new InvalidDataException("GPU motor adı okunamadı.");
+                object value = item["UtilizationPercentage"]
+                    ?? throw new InvalidDataException("GPU motor yüzdesi okunamadı.");
+                samples.Add((name, Convert.ToUInt64(value,
+                    System.Globalization.CultureInfo.InvariantCulture)));
+            }
+        }
+        return GpuEngineUtilization.BusiestEngine(samples);
     }
 
     private async void EnablePowerPlan_Click(object sender, RoutedEventArgs e)
