@@ -21,6 +21,7 @@ try
     CheckAndrowsDiagnostics();
     CheckPubgSaveInspection();
     CheckOfflineAdvisor();
+    CheckGpuEngineUtilization();
     CheckUpdateProgress();
     CheckAndroidDisplay().GetAwaiter().GetResult();
     CheckAndroidDiagnostics().GetAwaiter().GetResult();
@@ -29,6 +30,30 @@ try
 finally
 {
     Directory.Delete(directory, recursive: true);
+}
+
+void CheckGpuEngineUtilization()
+{
+    var samples = new[]
+    {
+        ("pid_1_luid_0x0_0x1_phys_0_eng_0_engtype_3D", 30UL),
+        ("pid_2_luid_0x0_0x1_phys_0_eng_0_engtype_3D", 20UL),
+        ("pid_3_luid_0x0_0x1_phys_0_eng_1_engtype_Copy", 40UL),
+        ("pid_4_luid_0x0_0x2_phys_0_eng_0_engtype_3D", 60UL)
+    };
+    if (GpuEngineUtilization.BusiestEngine(samples) != 60
+        || GpuEngineUtilization.BusiestEngine(Array.Empty<(string, ulong)>()) is not null)
+        throw new Exception("GPU engine samples were aggregated incorrectly");
+    bool rejected = false;
+    try { GpuEngineUtilization.BusiestEngine(new[] { ("unknown", 1UL) }); }
+    catch (InvalidDataException) { rejected = true; }
+    if (!rejected)
+        throw new Exception("Unknown GPU engine format was accepted");
+    rejected = false;
+    try { GpuEngineUtilization.BusiestEngine(new[] { (samples[0].Item1, 101UL) }); }
+    catch (InvalidDataException) { rejected = true; }
+    if (!rejected)
+        throw new Exception("Invalid GPU engine percentage was accepted");
 }
 
 void CheckUpdateProgress()

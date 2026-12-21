@@ -19,7 +19,7 @@ configuration candidates, reporting setting names without displaying stored
 values. It also checks the GameLoop 7 `Configs.db` database read-only for
 PUBG display configuration fields, without displaying their stored values.
 Its PUBG profile page offers selectable emulator resolutions (including
-4:3 tablet sizes), DPI, graphics quality, and FPS targets. Applying these
+4:3 tablet sizes and 4K), DPI, graphics quality, and FPS targets. Applying these
 selections directly to PUBG is not yet supported. After confirmation, the PUBG
 launch button requests launch, waits up to 60 seconds for the virtual Android,
 and collects a local read-only report. If the PUBG process is observed, it then
@@ -52,8 +52,11 @@ under `%LOCALAPPDATA%\PUBGPerformanceToolkit\GameLoopBackups`.
 
 The offline performance assistant updates automatically using the latest 30
 CPU and RAM samples and reports whether a GameLoop process was detected. It
-does not measure PUBG FPS, GPU utilization, or temperatures and does not send
-its samples anywhere. The separate update checker still uses the internet.
+does not measure PUBG FPS or temperatures and does not send its samples
+anywhere. The system panel separately shows an estimated busiest GPU engine
+across all adapters when Windows GPU counters are available; this is not
+PUBG-specific and is not included in the benchmark or diagnostic reports.
+The separate update checker still uses the internet.
 
 The keymap window opens exported GameLoop `KeyMapFileData` XML files and can
 back up the original or save an edited copy. It edits only simple A-Z and 0-9
