@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     private readonly UpdateService _updateService = new();
     private readonly GameLoopGameDetector _gameLoopGameDetector = new();
     private readonly GameLoopPriorityService _gameLoopPriorityService = new();
+    private readonly GameLoopAffinityService _affinityService = new();
     private readonly GameLoopConfigDiscovery _configDiscovery = new();
     private readonly OfflinePerformanceAdvisor _performanceAdvisor = new();
     private readonly long _totalRamMb;
@@ -32,6 +33,7 @@ public partial class MainWindow : Window
     private ReleaseUpdate? _availableUpdate;
     private bool _gameDetectionInProgress;
     private bool _priorityApplicationInProgress;
+    private bool _affinityInProgress;
     private bool _configDiscoveryInProgress;
     private bool _androidDisplayInProgress;
     private bool? _advisorGameLoopRunning;
@@ -42,6 +44,12 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        AffinityCountComboBox.Items.Add(new System.Windows.Controls.ComboBoxItem
+            { Content = "Kapalı", Tag = "0" });
+        for (int count = 1; count <= Math.Min(Environment.ProcessorCount, 64); count++)
+            AffinityCountComboBox.Items.Add(new System.Windows.Controls.ComboBoxItem
+                { Content = count.ToString(), Tag = count.ToString() });
+        AffinityCountComboBox.SelectedIndex = 0;
         string version = typeof(MainWindow).Assembly.GetName().Version?
             .ToString(3) ?? "bilinmiyor";
         VersionText.Text = $"Sürüm {version}";
@@ -53,6 +61,18 @@ public partial class MainWindow : Window
             _settings.GameLoopExecutablePath =
                 loadedSettings.GameLoopExecutablePath;
             _settings.PubgLauncherPath = loadedSettings.PubgLauncherPath;
+            _settings.GameLoopProcessorCount = loadedSettings.GameLoopProcessorCount;
+            if (_settings.GameLoopProcessorCount is int processorCount)
+            {
+                if (processorCount < 1 || processorCount > Math.Min(Environment.ProcessorCount, 64))
+                {
+                    AffinityCountComboBox.Items.Add(new System.Windows.Controls.ComboBoxItem
+                        { Content = $"{processorCount} (kayıtlı, kullanılamayabilir)", Tag = processorCount.ToString() });
+                    AffinityCountComboBox.SelectedIndex = AffinityCountComboBox.Items.Count - 1;
+                }
+                else
+                    SelectComboItemByTag(AffinityCountComboBox, processorCount.ToString());
+            }
             _settings.SelectedProfile = loadedSettings.SelectedProfile;
             _settings.SelectedResolution = loadedSettings.SelectedResolution;
             _settings.SelectedDpi = loadedSettings.SelectedDpi;
@@ -118,7 +138,10 @@ public partial class MainWindow : Window
             Interval = TimeSpan.FromSeconds(5)
         };
         _priorityTimer.Tick += async (_, _) =>
+        {
             await RefreshGameLoopPriorityAsync();
+            await RefreshGameLoopAffinityAsync();
+        };
         _priorityTimer.Start();
 
         RefreshSystem();
@@ -140,6 +163,7 @@ public partial class MainWindow : Window
 
         RefreshBackupList();
         await RefreshGameLoopPriorityAsync();
+        await RefreshGameLoopAffinityAsync();
         await RefreshGameDetectionAsync();
         await FindGameLoopSettingsAsync();
         await CheckForUpdatesAsync();
@@ -182,6 +206,82 @@ public partial class MainWindow : Window
         finally
         {
             _priorityApplicationInProgress = false;
+        }
+    }
+
+    private async void SaveAffinity_Click(object sender, RoutedEventArgs e)
+    {
+        int count = int.Parse(SelectedTag(AffinityCountComboBox));
+        if (count < 0 || count > Math.Min(Environment.ProcessorCount, 64))
+        {
+            MessageBox.Show(this, "Bu bilgisayarda kullanılabilir bir işlemci sayısı seçin.",
+                "Geçersiz seçim", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        string description = count == 0
+            ? "Otomatik uygulama kapatılacak. Açık süreçlerin mevcut ataması GameLoop kapanana kadar değişmez."
+            : $"GameLoop süreçlerine ilk {count} kullanılabilir mantıksal işlemci atanacak. " +
+              "GameOfDOSTLAR açıkken yeni süreçlere de uygulanacak; performans artışı garanti değildir.";
+        if (MessageBox.Show(this, description + "\n\nDevam edilsin mi?",
+                "İşlemci seçimi", MessageBoxButton.YesNo, MessageBoxImage.Warning)
+            != MessageBoxResult.Yes)
+            return;
+
+        if (_affinityInProgress)
+        {
+            MessageBox.Show(this, "Önce devam eden işlemci kontrolünün bitmesini bekleyin.",
+                "İşlem sürüyor", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        int? previous = _settings.GameLoopProcessorCount;
+        try
+        {
+            _settings.GameLoopProcessorCount = count == 0 ? null : count;
+            _settings.Save();
+        }
+        catch (Exception ex)
+        {
+            _settings.GameLoopProcessorCount = previous;
+            MessageBox.Show(this, $"İşlemci seçimi kaydedilemedi: {ex.Message}",
+                "Ayar hatası", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+        await RefreshGameLoopAffinityAsync();
+    }
+
+    private async Task RefreshGameLoopAffinityAsync()
+    {
+        if (_affinityInProgress || !IsLoaded)
+            return;
+        if (_settings.GameLoopProcessorCount is not int count)
+        {
+            AffinityStatusText.Text = "İşlemci seçimi kapalı; mevcut süreç atamaları değiştirilmez.";
+            return;
+        }
+
+        _affinityInProgress = true;
+        AffinityButton.IsEnabled = false;
+        AffinityCountComboBox.IsEnabled = false;
+        try
+        {
+            AffinityResult result = await Task.Run(() =>
+                _affinityService.Apply(count, _configDiscovery.FindInstallPaths()));
+            AffinityStatusText.Text = result.Applied == 0
+                ? "Doğrulanmış GameLoop süreci bekleniyor."
+                : $"{result.Applied} GameLoop sürecine {count} mantıksal işlemci seçildi.";
+            if (result.Failures.Count > 0)
+                AffinityStatusText.Text += $" Hata: {string.Join("; ", result.Failures)}";
+        }
+        catch (Exception ex)
+        {
+            AffinityStatusText.Text = $"İşlemci seçimi uygulanamadı: {ex.Message}";
+        }
+        finally
+        {
+            AffinityButton.IsEnabled = true;
+            AffinityCountComboBox.IsEnabled = true;
+            _affinityInProgress = false;
         }
     }
 
@@ -1380,6 +1480,7 @@ public partial class MainWindow : Window
         _timer.Stop();
         _updateTimer.Stop();
         _gameDetectionTimer.Stop();
+        _priorityTimer.Stop();
         _cpuCounter?.Dispose();
         _availableRamCounter?.Dispose();
         base.OnClosed(e);

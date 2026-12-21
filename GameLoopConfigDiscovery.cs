@@ -92,6 +92,8 @@ internal sealed class GameLoopConfigDiscovery
     public IReadOnlyList<string> FindPubgLauncherCandidates() =>
         PubgLauncherService.FindCandidates(GetInstallPaths());
 
+    public IReadOnlyList<string> FindInstallPaths() => GetInstallPaths().ToArray();
+
     private static void AddSearchDirectory(
         ISet<string> directories, string path)
     {

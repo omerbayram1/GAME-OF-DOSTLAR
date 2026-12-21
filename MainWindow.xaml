@@ -108,6 +108,17 @@
                                Text="GameLoop/PUBG süreçleri bekleniyor"
                                Foreground="#9CA3AF" TextWrapping="Wrap"
                                Margin="0,8,0,0"/>
+                    <TextBlock Text="GameLoop mantıksal işlemci sayısı"
+                               Margin="0,12,0,0" TextWrapping="Wrap"/>
+                    <ComboBox x:Name="AffinityCountComboBox" Height="32" Margin="0,6,0,0"/>
+                    <Button x:Name="AffinityButton" Content="İşlemci seçimini kaydet"
+                            Click="SaveAffinity_Click"
+                            Height="36" Margin="0,6,0,0"
+                            Background="#374151" Foreground="White"
+                            BorderThickness="0" Cursor="Hand"/>
+                    <TextBlock x:Name="AffinityStatusText"
+                               Text="İşlemci seçimi kapalı" Foreground="#9CA3AF"
+                               TextWrapping="Wrap" Margin="0,6,0,0"/>
                     <TextBlock x:Name="GpuText" Text="GPU: --"
                                Margin="0,16,0,0" TextWrapping="Wrap"/>
                     <Button Content="GameLoop'u Aç / Konum Seç"

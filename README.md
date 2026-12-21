@@ -70,6 +70,17 @@ after confirmation. The previous active plan is saved in
 `%LOCALAPPDATA%\PUBGPerformanceToolkit\power-plan-backup.txt` and can be
 restored from the app. No plan is created or deleted.
 
+Optionally, choose a logical processor count for GameLoop processes in the
+GameLoop status panel. After confirmation, the app selects the first available
+logical processors from each process's original affinity and saves the choice.
+Only processes under detected GameLoop install paths are changed. While
+GameOfDOSTLAR is running, the selection is reapplied to new processes.
+Turning the option off stops future changes; existing processes keep their
+current affinity until restarted. Restart GameLoop before increasing the count
+if the original affinity is no longer available after restarting GameOfDOSTLAR.
+Multiple Windows processor groups are not supported. Logical processors may
+share physical cores, and choosing a count does not guarantee faster performance.
+
 The launcher is detected from GameLoop's registered installation paths.
 Current installations using `GameLoop.exe` are supported alongside older
 `AppMarket.exe` builds; if automatic detection fails, select the GameLoop

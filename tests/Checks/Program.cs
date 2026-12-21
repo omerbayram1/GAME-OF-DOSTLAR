@@ -21,6 +21,7 @@ try
     CheckAndrowsDiagnostics();
     CheckPubgSaveInspection();
     CheckOfflineAdvisor();
+    CheckAffinitySelection();
     CheckUpdateProgress();
     CheckAndroidDisplay().GetAwaiter().GetResult();
     CheckAndroidDiagnostics().GetAwaiter().GetResult();
@@ -29,6 +30,19 @@ try
 finally
 {
     Directory.Delete(directory, recursive: true);
+}
+
+void CheckAffinitySelection()
+{
+    if (GameLoopAffinityService.SelectMask(0b101100, 2) != 0b001100
+        || GameLoopAffinityService.SelectMask(ulong.MaxValue, 64) != ulong.MaxValue)
+        throw new Exception("Processor selection did not preserve available CPU positions");
+
+    bool rejected = false;
+    try { GameLoopAffinityService.SelectMask(0b101, 3); }
+    catch (InvalidOperationException) { rejected = true; }
+    if (!rejected)
+        throw new Exception("Processor selection accepted more CPUs than available");
 }
 
 void CheckUpdateProgress()

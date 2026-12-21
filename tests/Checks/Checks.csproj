@@ -15,6 +15,7 @@
     <Compile Include="../../AndroidDisplayService.cs" Link="AndroidDisplayService.cs" />
     <Compile Include="../../AndroidGameDiagnostics.cs" Link="AndroidGameDiagnostics.cs" />
     <Compile Include="../../GameLoopGameDetector.cs" Link="GameLoopGameDetector.cs" />
+    <Compile Include="../../GameLoopAffinityService.cs" Link="GameLoopAffinityService.cs" />
     <Compile Include="../../GameLoopKeymapDocument.cs" Link="GameLoopKeymapDocument.cs" />
     <Compile Include="../../PubgLauncherService.cs" Link="PubgLauncherService.cs" />
     <Compile Include="../../UpdateService.cs" Link="UpdateService.cs" />
