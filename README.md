@@ -1,134 +1,20 @@
-# GameOfDOSTLAR
+# GL Performance Suite
 
-Windows companion for monitoring system resources and choosing manual,
-hardware-aware GameLoop 7.1 / PUBG Mobile settings. When GameLoop is running,
-the app checks its connected Android emulator via the bundled GameLoop ADB
-client discovered from the running processes and registered install paths.
-It also checks versioned `Application` folders under GameLoop's install path.
-The ADB search recognizes the Windows uninstall entry for TenStore Android
-Connect, but that does not establish compatibility with its Android engine.
-It reads the Android package list on connected virtual devices and automatically
-retries detection every 15 seconds. If ADB is unavailable, it also checks
-GameLoop's registered installation paths and game-icon cache, labeling cache
-matches as unverified. ADB diagnostics are shown when no device or package is
-found. When GameLoop is
-closed, it checks Windows uninstall records and GameLoop's cached game icons;
-cached-icon detections are labeled as potentially stale.
-At startup, it also searches known GameLoop registry and install locations for
-configuration candidates, reporting setting names without displaying stored
-values. It also checks the GameLoop 7 `Configs.db` database read-only for
-PUBG display configuration fields, without displaying their stored values.
-Its PUBG profile page offers selectable emulator resolutions (including
-4:3 tablet sizes and 4K), DPI, graphics quality, and FPS targets. Applying these
-selections directly to PUBG is not yet supported. After confirmation, the PUBG
-launch button requests launch, waits up to 60 seconds for the virtual Android,
-and collects a local read-only report. If the PUBG process is observed, it then
-backs up and applies the selected Android display size and DPI. It does not set
-the game's graphics or FPS. Users can create
-and select multiple timestamped backups of six legacy GameLoop registry values.
-Restoring a backup explicitly changes those GameLoop values; it first saves the current
-values and attempts rollback if restoration fails. Backups cover these six
-settings only, not the entire emulator or game.
+This repository publishes the GL Performance Suite setup executable as its
+primary Windows installer.
 
-The Android display buttons apply the selected size and DPI to a single
-detected virtual Android containing PUBG Global through GameLoop's ADB. This
-changes the Android display for all apps and can persist; it does not set
-in-game graphics or FPS or guarantee PUBG's internal rendering resolution.
-After confirmation, the app saves a backup under
-`%LOCALAPPDATA%\PUBGPerformanceToolkit\AndroidDisplayBackups` and checks the
-result. Select that backup using the restore button to undo the overrides.
-The emulator must be running and ADB must be available.
+## Download
 
-The registry mappings and game launch arguments may behave differently in
-different GameLoop builds, including beta releases. A successful registry
-readback verifies only stored values, not that GameLoop or PUBG applied them.
-Check the settings and game launch manually. FPS targets can be clamped or
-ignored and do not guarantee the in-game frame rate.
+Open the repository Releases page and download
+`GL-Performance-Suite-<version>.exe`.
 
-The 30-second system benchmark records CPU and RAM samples in CSV files under
-`%LOCALAPPDATA%\PUBGPerformanceToolkit\Benchmarks`. It does not measure game
-FPS, GPU utilization, temperatures, or frame times. GameLoop backups are kept
-under `%LOCALAPPDATA%\PUBGPerformanceToolkit\GameLoopBackups`.
-
-The offline performance assistant updates automatically using the latest 30
-CPU and RAM samples and reports whether a GameLoop process was detected. It
-does not measure PUBG FPS or temperatures and does not send its samples
-anywhere. The system panel separately shows an estimated busiest GPU engine
-across all adapters when Windows GPU counters are available; this is not
-PUBG-specific and is not included in the benchmark or diagnostic reports.
-The separate update checker still uses the internet.
-
-The keymap window opens exported GameLoop `KeyMapFileData` XML files and can
-back up the original or save an edited copy. It edits only simple A-Z and 0-9
-key mappings; mouse, special-key and advanced mappings remain unchanged. The
-copy is not automatically imported into GameLoop.
-
-The PUBG save inspector reads a selected file and reports only whether known
-field names occur as UTF-8 or UTF-16 text. It does not expose values, modify the
-file, verify that it is the active save, or establish how settings are encoded.
-
-The optional Windows High Performance power plan can increase power consumption
-and heat without improving FPS. It is only activated if already available and
-after confirmation. The previous active plan is saved in
-`%LOCALAPPDATA%\PUBGPerformanceToolkit\power-plan-backup.txt` and can be
-restored from the app. No plan is created or deleted.
-
-The launcher is detected from GameLoop's registered installation paths.
-Current installations using `GameLoop.exe` are supported alongside older
-`AppMarket.exe` builds; if automatic detection fails, select the GameLoop
-executable manually.
-
-The GLPerfomanceSuite button lets you select and start an existing
-`GLPerfomanceSuite.exe` as a separate program. It is not included in the
-GameOfDOSTLAR release: use a complete installation with its original runtime
-and dependencies. The repository's uploaded binaries alone do not include the
-full .NET 10 runtime; sending a launch request does not verify startup.
-
-The PUBG launch button locates `GameLoopLauncher.exe` or `AppMarket.exe` and
-requests PUBG Mobile Global (`com.tencent.ig`); mappings for the game's own
-settings are not yet verified. After launch it records the selected targets,
-PUBG package version when readable, three Android display/process samples and
-the current CPU/RAM summary under `%LOCALAPPDATA%\PUBGPerformanceToolkit\PubgDiagnostics`.
-actual in-game graphics, FPS, GPU utilization and temperatures are not measured.
-After collecting the report, display changes affect all Android apps and may
-persist. If PUBG is not observed, display settings are not applied. If Android
-cannot be detected, a status report records the failure. The
-diagnostic does not write to the GameLoop database. GameLoop build
-compatibility and in-game limits may vary.
-
-## Download and run
-
-Download the Windows x64 ZIP from the repository's Releases page, extract both
-executables into the same folder, then run `GameOfDOSTLAR.exe`.
-Keep `GameOfDOSTLAR.Updater.exe` beside the app so future updates can be installed.
-The self-contained build includes the .NET runtime; no separate runtime
-installation is needed.
-
-The [download and release page](https://omerbayram1.github.io/GAME-OF-DOSTLAR/)
-is published from `docs/` through GitHub Pages and shows the latest repository
-release dynamically.
+Run the setup and follow the Windows installer prompts.
 
 ## Updates
 
-The app checks the latest GitHub release at startup and every four hours.
-To publish a release, push a semantic-version tag such as `v1.0.1`. The
-Windows workflow builds the app and updater, creates a ZIP, generates a
-SHA-256 manifest, and publishes both files as release assets.
-When an update is available, its download size is shown; the download UI
-reports live percentage and downloaded/total MiB before SHA-256 verification.
+Release builds resolve the newest setup asset from
+`DevXTeam-hub/GL-Suite-Releases`, verify that its SHA-256 can be generated,
+and publish it as the main asset of this repository.
 
-The updater downloads only from this repository's GitHub release, verifies the
-package digest, keeps a backup of replaced executables, and asks before
-installing. The repository must be public for unauthenticated update checks.
-Do not put access tokens or signing keys in the app or source repository.
-
-## Build locally
-
-```powershell
-dotnet publish PUBG-Performance-Toolkit.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
-dotnet publish Updater/PUBG-Performance-Toolkit.Updater.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
-dotnet run --project tests/Checks/Checks.csproj -c Release
-```
-
-The app does not modify PUBG files. GameLoop settings and the Windows power
-plan change only when the user confirms an action or restores a backup.
+The setup is signed and updated by GL Performance Suite. This repository does
+not contain or maintain a copy of the GameOfDOSTLAR application.
