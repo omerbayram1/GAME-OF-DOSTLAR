@@ -78,6 +78,12 @@ Current installations using `GameLoop.exe` are supported alongside older
 `AppMarket.exe` builds; if automatic detection fails, select the GameLoop
 executable manually.
 
+The GLPerfomanceSuite button lets you select and start an existing
+`GLPerfomanceSuite.exe` as a separate program. It is not included in the
+GameOfDOSTLAR release: use a complete installation with its original runtime
+and dependencies. The repository's uploaded binaries alone do not include the
+full .NET 10 runtime; sending a launch request does not verify startup.
+
 The PUBG launch button locates `GameLoopLauncher.exe` or `AppMarket.exe` and
 requests PUBG Mobile Global (`com.tencent.ig`); mappings for the game's own
 settings are not yet verified. After launch it records the selected targets,
