@@ -438,7 +438,7 @@ internal sealed class GameLoopGameDetector
         }
     }
 
-    private static IEnumerable<string> FindAdbPaths()
+    internal static IEnumerable<string> FindAdbPaths()
     {
         var installDirectories = new HashSet<string>(
             StringComparer.OrdinalIgnoreCase);
@@ -587,7 +587,7 @@ internal sealed class GameLoopGameDetector
             StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    private static bool IsGameLoopAdbServer(string adbPath)
+    internal static bool IsGameLoopAdbServer(string adbPath)
     {
         foreach (Process process in Process.GetProcessesByName("adb"))
         {
@@ -679,7 +679,7 @@ internal sealed class GameLoopGameDetector
             candidates.Add(candidate);
     }
 
-    private static async Task<string> RunAdbAsync(
+    internal static async Task<string> RunAdbAsync(
         string adbPath,
         CancellationToken cancellationToken,
         params string[] arguments)

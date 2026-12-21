@@ -9,6 +9,11 @@
   <ItemGroup>
     <Compile Include="../../PowerPlanService.cs" Link="PowerPlanService.cs" />
     <Compile Include="../../GameLoopProfileService.cs" Link="GameLoopProfileService.cs" />
+    <Compile Include="../../GameLoopAndrowsDiagnostics.cs" Link="GameLoopAndrowsDiagnostics.cs" />
+    <Compile Include="../../PubgSaveInspection.cs" Link="PubgSaveInspection.cs" />
+    <Compile Include="../../OfflinePerformanceAdvisor.cs" Link="OfflinePerformanceAdvisor.cs" />
+    <Compile Include="../../AndroidDisplayService.cs" Link="AndroidDisplayService.cs" />
+    <Compile Include="../../AndroidGameDiagnostics.cs" Link="AndroidGameDiagnostics.cs" />
     <Compile Include="../../GameLoopGameDetector.cs" Link="GameLoopGameDetector.cs" />
     <Compile Include="../../GameLoopKeymapDocument.cs" Link="GameLoopKeymapDocument.cs" />
     <Compile Include="../../PubgLauncherService.cs" Link="PubgLauncherService.cs" />

@@ -16,13 +16,28 @@ closed, it checks Windows uninstall records and GameLoop's cached game icons;
 cached-icon detections are labeled as potentially stale.
 At startup, it also searches known GameLoop registry and install locations for
 configuration candidates, reporting setting names without displaying stored
-values. Its PUBG profile page offers selectable emulator resolutions (including
-4:3 tablet sizes), DPI, graphics quality, and FPS targets. Applying a profile
-requires GameLoop to be closed; the app backs up six DWORD registry values,
-writes the selections, and reads them back. Users can also create and select
-multiple timestamped backups. Restoring a backup first saves the current
+values. It also checks the GameLoop 7 `Configs.db` database read-only for
+PUBG display configuration fields, without displaying their stored values.
+Its PUBG profile page offers selectable emulator resolutions (including
+4:3 tablet sizes), DPI, graphics quality, and FPS targets. Applying these
+selections directly to PUBG is not yet supported. After confirmation, the PUBG
+launch button requests launch, waits up to 60 seconds for the virtual Android,
+and collects a local read-only report. If the PUBG process is observed, it then
+backs up and applies the selected Android display size and DPI. It does not set
+the game's graphics or FPS. Users can create
+and select multiple timestamped backups of six legacy GameLoop registry values.
+Restoring a backup explicitly changes those GameLoop values; it first saves the current
 values and attempts rollback if restoration fails. Backups cover these six
 settings only, not the entire emulator or game.
+
+The Android display buttons apply the selected size and DPI to a single
+detected virtual Android containing PUBG Global through GameLoop's ADB. This
+changes the Android display for all apps and can persist; it does not set
+in-game graphics or FPS or guarantee PUBG's internal rendering resolution.
+After confirmation, the app saves a backup under
+`%LOCALAPPDATA%\PUBGPerformanceToolkit\AndroidDisplayBackups` and checks the
+result. Select that backup using the restore button to undo the overrides.
+The emulator must be running and ADB must be available.
 
 The registry mappings and game launch arguments may behave differently in
 different GameLoop builds, including beta releases. A successful registry
@@ -35,10 +50,19 @@ The 30-second system benchmark records CPU and RAM samples in CSV files under
 FPS, GPU utilization, temperatures, or frame times. GameLoop backups are kept
 under `%LOCALAPPDATA%\PUBGPerformanceToolkit\GameLoopBackups`.
 
+The offline performance assistant updates automatically using the latest 30
+CPU and RAM samples and reports whether a GameLoop process was detected. It
+does not measure PUBG FPS, GPU utilization, or temperatures and does not send
+its samples anywhere. The separate update checker still uses the internet.
+
 The keymap window opens exported GameLoop `KeyMapFileData` XML files and can
 back up the original or save an edited copy. It edits only simple A-Z and 0-9
 key mappings; mouse, special-key and advanced mappings remain unchanged. The
 copy is not automatically imported into GameLoop.
+
+The PUBG save inspector reads a selected file and reports only whether known
+field names occur as UTF-8 or UTF-16 text. It does not expose values, modify the
+file, verify that it is the active save, or establish how settings are encoded.
 
 The optional Windows High Performance power plan can increase power consumption
 and heat without improving FPS. It is only activated if already available and
@@ -51,12 +75,17 @@ Current installations using `GameLoop.exe` are supported alongside older
 `AppMarket.exe` builds; if automatic detection fails, select the GameLoop
 executable manually.
 
-The separate PUBG Mobile launch button does not change settings. It looks for
-`GameLoopLauncher.exe` in versioned GameLoop application folders or the older
-`AppMarket.exe`, and sends a launch request for PUBG Mobile Global
-(`com.tencent.ig`). If neither is found, select the appropriate launcher
-manually. Launch behavior depends on the GameLoop build and installed game;
-confirm that the game actually opens.
+The PUBG launch button locates `GameLoopLauncher.exe` or `AppMarket.exe` and
+requests PUBG Mobile Global (`com.tencent.ig`); mappings for the game's own
+settings are not yet verified. After launch it records the selected targets,
+PUBG package version when readable, three Android display/process samples and
+the current CPU/RAM summary under `%LOCALAPPDATA%\PUBGPerformanceToolkit\PubgDiagnostics`.
+actual in-game graphics, FPS, GPU utilization and temperatures are not measured.
+After collecting the report, display changes affect all Android apps and may
+persist. If PUBG is not observed, display settings are not applied. If Android
+cannot be detected, a status report records the failure. The
+diagnostic does not write to the GameLoop database. GameLoop build
+compatibility and in-game limits may vary.
 
 ## Download and run
 

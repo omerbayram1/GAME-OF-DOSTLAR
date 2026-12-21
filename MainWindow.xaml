@@ -107,11 +107,6 @@
                             Height="38" Margin="0,16,0,0"
                             Background="#2563EB" Foreground="White"
                             BorderThickness="0" Cursor="Hand"/>
-                    <Button Content="PUBG Mobile'ı aç (ayarları değiştirme)"
-                            Click="LaunchPubg_Click"
-                            Height="38" Margin="0,8,0,0"
-                            Background="#374151" Foreground="White"
-                            BorderThickness="0" Cursor="Hand"/>
                 </StackPanel>
                 </ScrollViewer>
             </Border>
@@ -126,7 +121,8 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <TextBlock Text="ÖNERİLER" Foreground="#9CA3AF" FontWeight="SemiBold"/>
+                    <TextBlock Text="ÇEVRİMDIŞI PERFORMANS ASİSTANI" Foreground="#9CA3AF" FontWeight="SemiBold"
+                               TextWrapping="Wrap"/>
                     <ScrollViewer Grid.Row="1" Margin="0,12,0,8" VerticalScrollBarVisibility="Auto">
                         <TextBlock x:Name="RecommendationsText"
                                    Text="Analiz başlatılıyor..."
@@ -166,7 +162,7 @@
                                Foreground="#9CA3AF" FontWeight="SemiBold"/>
                     <TextBlock Text="Akıcı oyun için başlangıç profili"
                                FontSize="19" FontWeight="SemiBold" Margin="0,8,0,6"/>
-                    <TextBlock Text="Çözünürlük, DPI, grafik ve FPS seçeneklerini belirleyin; ayarlar GameLoop açılmadan önce uygulanır."
+                    <TextBlock Text="Çözünürlük, DPI, grafik ve FPS tercihleri kaydedilebilir; PUBG'ye uygulanmaları henüz desteklenmiyor."
                                Foreground="#9CA3AF" TextWrapping="Wrap"/>
                     <ComboBox x:Name="ProfileComboBox" SelectedIndex="0"
                               Margin="0,12,0,0" Height="32">
@@ -230,10 +226,23 @@
                             </ComboBox>
                         </StackPanel>
                     </Grid>
-                    <Button Content="Ayarları uygula ve PUBG Mobile'ı aç"
+                    <Button x:Name="LaunchPubgButton"
+                            Content="PUBG'yi aç, kaydet ve ekranı ayarla"
                             Click="ApplyProfileAndLaunch_Click"
                             Height="38" Margin="0,10,0,0"
                             Background="#2563EB" Foreground="White"
+                            BorderThickness="0" Cursor="Hand"/>
+                    <Button x:Name="ApplyAndroidDisplayButton"
+                            Content="Sanal Android çözünürlük/DPI uygula"
+                            Click="ApplyAndroidDisplay_Click"
+                            Height="34" Margin="0,7,0,0"
+                            Background="#374151" Foreground="White"
+                            BorderThickness="0" Cursor="Hand"/>
+                    <Button x:Name="RestoreAndroidDisplayButton"
+                            Content="Android ekran yedeğini geri yükle"
+                            Click="RestoreAndroidDisplay_Click"
+                            Height="34" Margin="0,7,0,0"
+                            Background="#374151" Foreground="White"
                             BorderThickness="0" Cursor="Hand"/>
                     <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
                         <Button Content="Seçili yedeği geri yükle"
@@ -275,6 +284,12 @@
                     <Button Content="Tuş düzeni dosyasını aç"
                             Click="OpenKeymap_Click"
                             Height="34" Margin="0,12,0,0"
+                            HorizontalAlignment="Left"
+                            Background="#374151" Foreground="White"
+                            BorderThickness="0" Cursor="Hand"/>
+                    <Button Content="PUBG kayıt dosyasını incele"
+                            Click="InspectPubgSave_Click"
+                            Height="34" Margin="0,8,0,0"
                             HorizontalAlignment="Left"
                             Background="#374151" Foreground="White"
                             BorderThickness="0" Cursor="Hand"/>

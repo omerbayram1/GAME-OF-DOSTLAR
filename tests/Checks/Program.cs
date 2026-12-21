@@ -2,7 +2,11 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using PUBG_Performance_Toolkit;
 
 string directory = Path.Combine(Path.GetTempPath(), $"gameofdostlar-{Guid.NewGuid():N}");
@@ -14,11 +18,207 @@ try
     CheckAndroidPackageDetection();
     CheckKeymapFiles();
     CheckPubgLauncher();
+    CheckAndrowsDiagnostics();
+    CheckPubgSaveInspection();
+    CheckOfflineAdvisor();
+    CheckAndroidDisplay().GetAwaiter().GetResult();
+    CheckAndroidDiagnostics().GetAwaiter().GetResult();
     Console.WriteLine("All checks passed.");
 }
 finally
 {
     Directory.Delete(directory, recursive: true);
+}
+
+async Task CheckAndroidDiagnostics()
+{
+    var fake = new FakeAndroidDisplay { Size = "1600x900", Density = 240 };
+    var service = new AndroidDisplayService(Path.Combine(directory, "diag-backups"), fake.Run);
+    var diagnostics = new AndroidGameDiagnostics(service, fake.Run,
+        _ => Task.CompletedTask, Path.Combine(directory, "diagnostics"));
+    var target = new AndroidDisplayTarget("adb", "virtual:15118", "fingerprint");
+    var profile = new RequestedGameProfile(1920, 1440, 320, 1, 60);
+    AndroidGameDiagnosticResult result = await diagnostics.CaptureAsync(target, profile,
+        () => new PerformanceSnapshot(2, 45, 70), CancellationToken.None);
+    string saved = File.ReadAllText(result.Path);
+    if (result.Report.Samples.Count != 3 || result.Report.Warnings.Count != 0
+        || result.Report.VersionName != "3.6.0" || result.Report.VersionCode != 123
+        || result.Report.Samples.Any(sample => sample.PubgProcessRunning != true)
+        || result.Report.Samples.Any(sample => sample.Display?.EffectiveSize != "1600x900")
+        || !result.Report.Unmeasured.Contains("PUBG FPS")
+        || fake.Size != "1600x900" || fake.Density != 240
+        || saved.Contains("fingerprint") || saved.Contains("virtual:15118")
+        || saved.Contains("PRIVATE_RAW_OUTPUT"))
+        throw new Exception("Read-only PUBG diagnostics are incorrect or expose raw data");
+
+    if (AndroidGameDiagnostics.IsPubgRunning("USER PID NAME\nu0 123 com.tencent.ig.backup\n"))
+        throw new Exception("Different Android package identified as PUBG");
+    bool rejected = false;
+    try { AndroidGameDiagnostics.IsPubgRunning(""); }
+    catch (InvalidDataException) { rejected = true; }
+    if (!rejected)
+        throw new Exception("Empty process list was treated as a valid sample");
+    fake.ProcessList = "USER PID NAME\nu0 123 com.tencent.ig.backup\n";
+    AndroidGameDiagnosticResult notRunning = await diagnostics.CaptureAsync(target, profile,
+        () => new PerformanceSnapshot(0, null, null), CancellationToken.None);
+    if (notRunning.Report.Samples.Any(sample => sample.PubgProcessRunning != false)
+        || !notRunning.Report.Warnings.Any(warning => warning.Contains("algılanmadı")))
+        throw new Exception("Missing PUBG process was not reported");
+    AndroidGameDiagnosticResult failed = diagnostics.SaveFailure(
+        profile, new PerformanceSnapshot(0, null, null), "Cihaz bulunamadı.");
+    if (failed.Report.Samples.Count != 0 || !File.Exists(failed.Path)
+        || failed.Report.Warnings.Count != 1)
+        throw new Exception("Failed diagnostic was not saved");
+}
+
+async Task CheckAndroidDisplay()
+{
+    AndroidDisplayState state = AndroidDisplayService.ParseState(
+        "Physical size: 1280x720\nOverride size: 1600x900\n",
+        "Physical density: 160\nOverride density: 240\n");
+    if (state.EffectiveSize != "1600x900" || state.EffectiveDensity != 240)
+        throw new Exception("Android display output parsed incorrectly");
+    bool rejected = false;
+    try { AndroidDisplayService.ParseState("Physical size: invalid", "Physical density: 160"); }
+    catch (InvalidDataException) { rejected = true; }
+    if (!rejected)
+        throw new Exception("Malformed Android display output accepted");
+
+    var fake = new FakeAndroidDisplay { Size = "1600x900", Density = 240 };
+    var service = new AndroidDisplayService(Path.Combine(directory, "android-backups"), fake.Run);
+    var target = new AndroidDisplayTarget("adb", "virtual:15118", "fingerprint");
+    string backup = await service.ApplyAsync(target, 1920, 1440, 320, CancellationToken.None);
+    if (fake.Size != "1920x1440" || fake.Density != 320 || !File.Exists(backup))
+        throw new Exception("Android display settings were not applied and backed up");
+    await service.RestoreAsync(target, backup, CancellationToken.None);
+    if (fake.Size != "1600x900" || fake.Density != 240)
+        throw new Exception("Android display overrides were not restored");
+
+    fake.FailNextDensity = true;
+    rejected = false;
+    try { await service.ApplyAsync(target, 1280, 720, 160, CancellationToken.None); }
+    catch (InvalidOperationException) { rejected = true; }
+    if (!rejected || fake.Size != "1600x900" || fake.Density != 240)
+        throw new Exception("Partial Android display change was not rolled back");
+
+    fake.Size = "1920x1080";
+    fake.Density = 320;
+    fake.FailNextDensity = true;
+    rejected = false;
+    try { await service.RestoreAsync(target, backup, CancellationToken.None); }
+    catch (InvalidOperationException) { rejected = true; }
+    if (!rejected || fake.Size != "1920x1080" || fake.Density != 320)
+        throw new Exception("Partial Android backup restore was not rolled back");
+    await service.RestoreAsync(target, backup, CancellationToken.None);
+
+    rejected = false;
+    try
+    {
+        await service.RestoreAsync(target with { Serial = "other" }, backup, CancellationToken.None);
+    }
+    catch (InvalidOperationException) { rejected = true; }
+    if (!rejected || fake.Size != "1600x900" || fake.Density != 240)
+        throw new Exception("Another device's Android backup was accepted");
+
+    string malformed = Path.Combine(directory, "bad-display-backup.json");
+    File.WriteAllText(malformed, """{"Serial":"virtual:15118","Fingerprint":"fingerprint"}""");
+    rejected = false;
+    try { await service.RestoreAsync(target, malformed, CancellationToken.None); }
+    catch (InvalidDataException) { rejected = true; }
+    if (!rejected || fake.Size != "1600x900" || fake.Density != 240)
+        throw new Exception("Incomplete Android display backup was accepted");
+
+    fake.Size = null;
+    fake.Density = null;
+    string defaults = await service.ApplyAsync(target, 1280, 720, 160, CancellationToken.None);
+    await service.RestoreAsync(target, defaults, CancellationToken.None);
+    if (fake.Size is not null || fake.Density is not null)
+        throw new Exception("Default Android display settings were not restored");
+}
+
+void CheckOfflineAdvisor()
+{
+    var advisor = new OfflinePerformanceAdvisor();
+    if (!advisor.Describe(null).Contains("bekleniyor"))
+        throw new Exception("Missing samples were not reported");
+    for (int i = 0; i < 30; i++)
+        advisor.AddSample(95, 50, 1000);
+    string high = advisor.Describe(true);
+    if (!high.Contains("CPU yükü çok yüksek") || !high.Contains("RAM kullanımı çok yüksek")
+        || !high.Contains("son 30 örnek") || !high.Contains("PUBG'nin çalıştığını doğrulamaz"))
+        throw new Exception("High load analysis failed");
+    for (int i = 0; i < 30; i++)
+        advisor.AddSample(10, 800, 1000);
+    string low = advisor.Describe(false);
+    if (low.Contains("çok yüksek") || !low.Contains("son 30 örnek")
+        || !low.Contains("GameLoop süreci bekleniyor"))
+        throw new Exception("Advisor retained stale samples");
+    advisor.AddSample(float.NaN, 0, 0);
+    if (!advisor.Describe(null).Contains("okunamıyor"))
+        throw new Exception("Invalid CPU sample was not rejected");
+    advisor.AddSample(40, 100, 0);
+    if (!advisor.Describe(null).Contains("RAM kullanım yüzdesi hesaplanamıyor"))
+        throw new Exception("Unknown RAM was reported as available");
+    advisor.AddSample(40, 100, 1000);
+    advisor.AddSample(40, 100, 0);
+    if (!advisor.Describe(null).Contains("RAM kullanım yüzdesi hesaplanamıyor"))
+        throw new Exception("Outdated RAM samples hid an unavailable current reading");
+}
+
+void CheckPubgSaveInspection()
+{
+    string path = Path.Combine(directory, "game.sav");
+    byte[] content = Encoding.UTF8.GetBytes("prefix BattleFPS suffix")
+        .Concat(Encoding.Unicode.GetBytes("LobbyRenderQuality")).ToArray();
+    File.WriteAllBytes(path, content);
+    if (!PubgSaveInspection.Inspect(path).SequenceEqual(
+            new[] { "BattleFPS", "LobbyRenderQuality" })
+        || !File.ReadAllBytes(path).SequenceEqual(content))
+        throw new Exception("PUBG save field inspection failed");
+    File.WriteAllText(path, "unrelated");
+    if (PubgSaveInspection.Inspect(path).Count != 0)
+        throw new Exception("PUBG save field inspection returned a false match");
+    using (var file = new FileStream(path, FileMode.Open, FileAccess.Write))
+        file.SetLength(64L * 1024 * 1024 + 1);
+    bool rejected = false;
+    try { PubgSaveInspection.Inspect(path); }
+    catch (InvalidDataException) { rejected = true; }
+    if (!rejected)
+        throw new Exception("Oversized PUBG save was accepted");
+}
+
+void CheckAndrowsDiagnostics()
+{
+    if (!OperatingSystem.IsWindows())
+        NativeLibrary.SetDllImportResolver(typeof(GameLoopAndrowsDiagnostics).Assembly,
+            (name, _, _) => name == "winsqlite3"
+                ? NativeLibrary.Load("libsqlite3.so.0") : IntPtr.Zero);
+
+    var fields = GameLoopAndrowsDiagnostics.GetDisplayFields(
+        """{"resolution":[1920,1440],"frame_rate":120,"private":"not shown"}""");
+    if (!fields.SequenceEqual(new[] { "resolution", "frame_rate" }))
+        throw new Exception("Androws display fields not detected correctly");
+    bool rejected = false;
+    try { GameLoopAndrowsDiagnostics.GetDisplayFields("[]"); }
+    catch (InvalidDataException) { rejected = true; }
+    if (!rejected)
+        throw new Exception("Invalid Androws configuration was accepted");
+
+    string db = Path.Combine(directory, "Configs.db");
+    SqliteFixture.Create(db);
+    byte[] original = File.ReadAllBytes(db);
+    AndrowsConfigResult result = GameLoopAndrowsDiagnostics.Inspect(db);
+    if (!result.LocalConfigFound || !result.HostConfigFound
+        || !result.DisplayFields.SequenceEqual(new[] { "resolution", "frame_rate" })
+        || !original.SequenceEqual(File.ReadAllBytes(db)))
+        throw new Exception("Androws database inspection failed");
+
+    string missing = Path.Combine(directory, "missing.db");
+    rejected = false;
+    try { GameLoopAndrowsDiagnostics.Inspect(missing); }
+    catch (IOException) { rejected = true; }
+    if (!rejected || File.Exists(missing))
+        throw new Exception("Missing database was not rejected read-only");
 }
 
 void CheckPubgLauncher()
@@ -249,6 +449,7 @@ void CheckPowerPlan()
             default:
                 throw new Exception("Unexpected powercfg command");
         }
+
     }
 
     void ExpectFailure(Action action)
@@ -310,4 +511,86 @@ void CheckPowerPlan()
     ExpectFailure(service.EnableHighPerformance);
     if (File.Exists(backup))
         throw new Exception("Already-active scheme created a backup");
+}
+
+static class SqliteFixture
+{
+    [DllImport("winsqlite3", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int sqlite3_open_v2(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string path, out IntPtr db, int flags, IntPtr vfs);
+
+    [DllImport("winsqlite3", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int sqlite3_exec(IntPtr db,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string sql, IntPtr callback, IntPtr arg, IntPtr error);
+
+    [DllImport("winsqlite3", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int sqlite3_close(IntPtr db);
+
+    public static void Create(string path)
+    {
+        int rc = sqlite3_open_v2(path, out IntPtr db, 2 | 4, IntPtr.Zero);
+        if (rc != 0)
+            throw new Exception("Could not create SQLite fixture");
+        try
+        {
+            const string sql = """
+                CREATE TABLE configs (key TEXT, value TEXT, encrypt INTEGER);
+                INSERT INTO configs VALUES ('androws.com.tencent.ig.local_user_config',
+                  '{"resolution":1,"frame_rate":60,"other":"private"}', 0);
+                INSERT INTO configs VALUES ('androws.com.tencent.ig.host_config', '{}', 0);
+                INSERT INTO configs VALUES ('androws.com.tencent.ig.local_user_config', 'encrypted', 1);
+                """;
+            if (sqlite3_exec(db, sql, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) != 0)
+                throw new Exception("Could not populate SQLite fixture");
+        }
+
+        finally { sqlite3_close(db); }
+    }
+}
+
+sealed class FakeAndroidDisplay
+{
+    public string? Size { get; set; }
+    public int? Density { get; set; }
+    public bool FailNextDensity { get; set; }
+    public string ProcessList { get; set; } =
+        "USER PID NAME\nu0_a1 42 com.tencent.ig\nu0_a2 43 PRIVATE_RAW_OUTPUT\n";
+
+    public Task<string> Run(AndroidDisplayTarget target, CancellationToken token, string[] arguments)
+    {
+        token.ThrowIfCancellationRequested();
+        string command = string.Join(" ", arguments);
+        if (command == "shell getprop ro.kernel.qemu")
+            return Task.FromResult("1");
+        if (command == "shell getprop ro.build.fingerprint")
+            return Task.FromResult("fingerprint");
+        if (command == "shell dumpsys package com.tencent.ig")
+            return Task.FromResult("versionCode=123 minSdk=23\nversionName=3.6.0\nPRIVATE_RAW_OUTPUT");
+        if (command == "shell ps -A")
+            return Task.FromResult(ProcessList);
+        if (command == "shell wm size")
+            return Task.FromResult("Physical size: 1280x720\n"
+                + (Size is null ? "" : $"Override size: {Size}\n"));
+        if (command == "shell wm density")
+            return Task.FromResult("Physical density: 160\n"
+                + (Density is null ? "" : $"Override density: {Density}\n"));
+        if (arguments.Length == 4 && arguments[0] == "shell" && arguments[1] == "wm")
+        {
+            if (arguments[2] == "size")
+                Size = arguments[3] == "reset" ? null : arguments[3];
+            else if (arguments[2] == "density")
+            {
+                if (FailNextDensity)
+                {
+                    FailNextDensity = false;
+                    throw new IOException("Simulated ADB failure");
+                }
+                Density = arguments[3] == "reset" ? null : int.Parse(arguments[3]);
+            }
+            else
+                throw new Exception($"Unexpected ADB command: {command}");
+            return Task.FromResult("");
+        }
+        throw new Exception($"Unexpected ADB command: {command}");
+    }
 }

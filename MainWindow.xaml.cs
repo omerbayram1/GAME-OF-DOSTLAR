@@ -26,12 +26,15 @@ public partial class MainWindow : Window
     private readonly GameLoopGameDetector _gameLoopGameDetector = new();
     private readonly GameLoopPriorityService _gameLoopPriorityService = new();
     private readonly GameLoopConfigDiscovery _configDiscovery = new();
+    private readonly OfflinePerformanceAdvisor _performanceAdvisor = new();
     private readonly long _totalRamMb;
     private readonly string _gpuName;
     private ReleaseUpdate? _availableUpdate;
     private bool _gameDetectionInProgress;
     private bool _priorityApplicationInProgress;
     private bool _configDiscoveryInProgress;
+    private bool _androidDisplayInProgress;
+    private bool? _advisorGameLoopRunning;
     private PerformanceCounter? _cpuCounter;
     private PerformanceCounter? _availableRamCounter;
     private readonly CancellationTokenSource _windowClosed = new();
@@ -224,6 +227,33 @@ public partial class MainWindow : Window
             foreach (string entry in result.GraphicsConfigKeys.Take(4))
                 lines.Add($"Dosya: {entry}");
 
+            string? databasePath = GameLoopAndrowsDiagnostics.GetDatabasePath();
+            if (databasePath is not null && File.Exists(databasePath))
+            {
+                try
+                {
+                    AndrowsConfigResult db = await Task.Run(
+                        () => GameLoopAndrowsDiagnostics.Inspect(databasePath));
+                    lines.Add(db.LocalConfigFound
+                        ? "GameLoop 7 PUBG ayar kaydı bulundu."
+                        : "GameLoop 7 veritabanında PUBG ayar kaydı bulunamadı.");
+                    if (db.DisplayFields.Count > 0)
+                        lines.Add($"Görüntü alanları: {string.Join(", ", db.DisplayFields)}");
+                    lines.Add(db.HostConfigFound
+                        ? "PUBG host ayar kaydı bulundu."
+                        : "PUBG host ayar kaydı bulunamadı.");
+                    lines.Add("DPI ve oyun içi grafik uygulaması henüz desteklenmiyor.");
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+                    or System.Text.Json.JsonException or DllNotFoundException
+                    or EntryPointNotFoundException or System.Security.SecurityException)
+                {
+                    lines.Add($"GameLoop 7 ayarları okunamadı: {ex.Message}");
+                }
+            }
+            else
+                lines.Add("GameLoop 7 Configs.db bulunamadı.");
+
             ConfigDiscoveryText.Text = string.Join(
                 Environment.NewLine, lines);
             FooterText.Text =
@@ -298,75 +328,33 @@ public partial class MainWindow : Window
         window.ShowDialog();
     }
 
-    private void LaunchPubg_Click(object sender, RoutedEventArgs e)
+    private string? ResolvePubgLauncherPath()
     {
         string? path = _settings.PubgLauncherPath;
-        if (string.IsNullOrWhiteSpace(path)
-            || !PubgLauncherService.IsSupportedLauncher(path))
+        if (!string.IsNullOrWhiteSpace(path)
+            && PubgLauncherService.IsSupportedLauncher(path))
+            return path;
+
+        path = _configDiscovery.FindPubgLauncherCandidates().FirstOrDefault();
+        if (path is null)
         {
-            try
+            var dialog = new OpenFileDialog
             {
-                path = _configDiscovery.FindPubgLauncherCandidates().FirstOrDefault();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
-                                       or System.Security.SecurityException)
-            {
-                MessageBox.Show(this, $"Başlatıcı aranamadı: {ex.Message}",
-                    "Başlatma hatası", MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
-            if (path is null)
-            {
-                var dialog = new OpenFileDialog
-                {
-                    Title = "GameLoopLauncher.exe veya AppMarket.exe seçin",
-                    Filter = "GameLoop başlatıcısı (*.exe)|*.exe",
-                    FileName = "GameLoopLauncher.exe",
-                    CheckFileExists = true
-                };
-                if (dialog.ShowDialog(this) != true)
-                    return;
-                path = dialog.FileName;
-            }
-
-            if (!PubgLauncherService.IsSupportedLauncher(path))
-            {
-                MessageBox.Show(this,
-                    "GameLoopLauncher.exe veya AppMarket.exe seçin.",
-                    "Geçersiz başlatıcı", MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-                return;
-            }
-
-            _settings.PubgLauncherPath = path;
-            try
-            {
-                _settings.Save();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                MessageBox.Show(this, $"Başlatıcı yolu kaydedilemedi: {ex.Message}",
-                    "Ayar kaydetme hatası", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
+                Title = "GameLoopLauncher.exe veya AppMarket.exe seçin",
+                Filter = "GameLoop başlatıcısı (*.exe)|*.exe",
+                FileName = "GameLoopLauncher.exe",
+                CheckFileExists = true
+            };
+            if (dialog.ShowDialog(this) != true)
+                return null;
+            path = dialog.FileName;
         }
 
-        try
-        {
-            using Process? launcher = Process.Start(
-                PubgLauncherService.CreateStartInfo(path));
-            if (launcher is null)
-                throw new InvalidOperationException("Başlatıcı çalıştırılamadı.");
-            FooterText.Text =
-                "PUBG Mobile başlatma isteği gönderildi; oyunun açıldığını GameLoop'ta doğrulayın.";
-        }
-        catch (Exception ex) when (ex is InvalidOperationException
-                                   or System.ComponentModel.Win32Exception
-                                   or IOException or UnauthorizedAccessException
-                                   or System.Security.SecurityException)
-        {
-            MessageBox.Show(this, $"PUBG Mobile başlatılamadı: {ex.Message}",
-                "Başlatma hatası", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
+        if (!PubgLauncherService.IsSupportedLauncher(path))
+            throw new InvalidOperationException(
+                "GameLoopLauncher.exe veya AppMarket.exe seçin.");
+        _settings.PubgLauncherPath = path;
+        return path;
     }
 
     private async void UpdateButton_Click(object sender, RoutedEventArgs e)
@@ -488,6 +476,14 @@ public partial class MainWindow : Window
         {
             cpu = _cpuCounter.NextValue();
             availableRamMb = _availableRamCounter.NextValue();
+            if (!float.IsFinite(cpu) || cpu < 0 || cpu > 100
+                || !float.IsFinite(availableRamMb) || availableRamMb < 0)
+            {
+                CpuText.Text = "CPU: okunamadı";
+                RamText.Text = "RAM: okunamadı";
+                FooterText.Text = "Performans sayaçları geçersiz değer döndürdü.";
+                return false;
+            }
             return true;
         }
         catch (Exception ex)
@@ -505,16 +501,31 @@ public partial class MainWindow : Window
         try
         {
             if (!TryReadCounters(out float cpu, out float availableRamMb))
+            {
+                _performanceAdvisor.Clear();
+                CpuText.Text = "CPU: okunamadı";
+                RamText.Text = "RAM: okunamadı";
+                RamDetailText.Text = "Güncel bellek bilgisi alınamadı.";
+                RecommendationsText.Text = _performanceAdvisor.Describe(null);
                 return;
+            }
 
+            _performanceAdvisor.AddSample(cpu, availableRamMb, _totalRamMb);
             long totalRamMb = _totalRamMb;
-            float usedRamMb = Math.Max(0, totalRamMb - availableRamMb);
-            float ramPercent = totalRamMb > 0 ? usedRamMb / totalRamMb * 100 : 0;
-
             CpuText.Text = $"CPU: {cpu:0}%";
-            RamText.Text = $"RAM: {ramPercent:0}%";
-            RamDetailText.Text =
-                $"{availableRamMb:0} MB boş / {totalRamMb:0} MB toplam";
+            if (totalRamMb > 0 && availableRamMb <= totalRamMb)
+            {
+                float usedRamMb = totalRamMb - availableRamMb;
+                float ramPercent = usedRamMb / totalRamMb * 100;
+                RamText.Text = $"RAM: {ramPercent:0}%";
+                RamDetailText.Text =
+                    $"{availableRamMb:0} MB boş / {totalRamMb:0} MB toplam";
+            }
+            else
+            {
+                RamText.Text = "RAM: kullanılamıyor";
+                RamDetailText.Text = "Toplam veya kullanılabilir bellek doğrulanamadı.";
+            }
 
             var gameLoopProcessNames = new[]
             {
@@ -535,6 +546,7 @@ public partial class MainWindow : Window
 
                 if (game is not null)
                 {
+                    _advisorGameLoopRunning = true;
                     GameStatusText.Text = "GameLoop çalışıyor";
                     GameDetailText.Text =
                         $"{game.ProcessName} • Bellek: {game.WorkingSet64 / 1024.0 / 1024.0:0} MB";
@@ -543,6 +555,7 @@ public partial class MainWindow : Window
                 }
                 else
                 {
+                    _advisorGameLoopRunning = false;
                     GameStatusText.Text = "GameLoop bulunamadı";
                     GameDetailText.Text = "Emülatör işlemi bekleniyor";
                 }
@@ -554,9 +567,13 @@ public partial class MainWindow : Window
             }
 
             GpuText.Text = $"GPU: {_gpuName}";
+            RecommendationsText.Text =
+                _performanceAdvisor.Describe(_advisorGameLoopRunning);
         }
         catch (Exception ex)
         {
+            _advisorGameLoopRunning = null;
+            RecommendationsText.Text = _performanceAdvisor.Describe(null);
             FooterText.Text = $"İzleme hatası: {ex.Message}";
         }
     }
@@ -660,41 +677,11 @@ public partial class MainWindow : Window
 
     private void AnalyzeButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!TryReadCounters(out float cpu, out float availableRamMb))
-        {
-            RecommendationsText.Text =
-                "Performans sayaçları şu anda okunamadı. Uygulamayı tekrar açmayı deneyin.";
-            return;
-        }
-
-        long totalRamMb = GetTotalPhysicalMemoryMb();
-        float ramPercent = totalRamMb > 0
-            ? (totalRamMb - availableRamMb) / totalRamMb * 100
-            : 0;
-
-        var items = new System.Collections.Generic.List<string>();
-
-        if (cpu >= 90)
-            items.Add("• CPU yükü çok yüksek; arka plandaki uygulamaları kapatın.");
-        else if (cpu >= 70)
-            items.Add("• CPU orta-yüksek seviyede; ağır uygulamalar FPS düşürebilir.");
-        else
-            items.Add("• CPU yükü şu an uygun görünüyor.");
-
-        if (ramPercent >= 90)
-            items.Add("• RAM doluluk oranı kritik; tarayıcı sekmelerini azaltın.");
-        else if (ramPercent >= 75)
-            items.Add("• RAM doluluk oranı yüksek; gereksiz uygulamaları kapatın.");
-        else
-            items.Add("• RAM kullanımı dengeli görünüyor.");
-
-        items.Add("• PUBG’da Öncelik 'Yüksek' olarak ayarlamak yerine Windows Oyun Modu'nu açık tutun.");
-        items.Add("• Sürücüleri resmi GPU uygulamasından güncelleyin.");
-        items.Add("• Windows'ta eski arka plan uygulamalarını otomatik başlatmadan kapatın.");
-
-        RecommendationsText.Text = string.Join(Environment.NewLine, items);
-        FooterText.Text =
-            $"Analiz tamamlandı • {DateTime.Now:HH:mm:ss}";
+        RecommendationsText.Text =
+            _performanceAdvisor.Describe(_advisorGameLoopRunning);
+        FooterText.Text = _performanceAdvisor.HasSamples
+            ? $"Analiz tamamlandı • {DateTime.Now:HH:mm:ss}"
+            : "Analiz için geçerli CPU/RAM örnekleri bekleniyor.";
     }
 
     private void ShowProfile_Click(object sender, RoutedEventArgs e)
@@ -760,68 +747,234 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ApplyProfileAndLaunch_Click(
+    private async void ApplyProfileAndLaunch_Click(
         object sender, RoutedEventArgs e)
     {
-        string? executablePath = ResolveGameLoopLauncherPath();
-        if (executablePath is null)
+        if (_androidDisplayInProgress)
+            return;
+        if (MessageBox.Show(this,
+                "PUBG açıldıktan sonra sanal Android ve sistem verileri bu bilgisayara kaydedilecek; " +
+                "ardından seçilen çözünürlük/DPI sanal Android'e uygulanacak. Bu ayarlar diğer Android " +
+                "uygulamalarını da etkileyebilir ve kalıcı olabilir. Oyun içi grafik ve FPS uygulanmaz. Devam edilsin mi?",
+                "PUBG Mobile'ı aç", MessageBoxButton.YesNo, MessageBoxImage.Warning)
+            != MessageBoxResult.Yes)
             return;
 
-        string selectedFps = SelectedItemText(FpsComboBox);
-        MessageBoxResult confirmation = MessageBox.Show(this,
-            $"GameLoop kapalıyken seçilen çözünürlük, DPI, grafik ve {selectedFps} ayar hedefi uygulanıp PUBG Mobile açılacak.\n\n" +
-            "Mevcut kayıt defteri değerleri yedeklenecek. GameLoop veya oyun bu değerleri sınırlayabilir; özellikle 90/120 FPS garanti edilmez. Devam edilsin mi?",
-            "PUBG Mobile ayarlarını uygula",
-            MessageBoxButton.YesNo, MessageBoxImage.Warning);
-        if (confirmation != MessageBoxResult.Yes)
-            return;
-
-        string? backupId = null;
+        SetAndroidDisplayBusy(true);
+        bool launchRequested = false;
+        RequestedGameProfile? requested = null;
+        string? reportPath = null;
         try
         {
+            string? launcherPath = ResolvePubgLauncherPath();
+            if (launcherPath is null)
+                return;
+            var resolution = GetSelectedResolution();
+            int dpi = int.Parse(SelectedTag(DpiComboBox));
+            requested = new RequestedGameProfile(resolution.Width, resolution.Height, dpi,
+                int.Parse(SelectedTag(GraphicsComboBox)), int.Parse(SelectedTag(FpsComboBox)));
             SaveSelectedSettings();
-            var profile = new GameLoopProfile(
-                GetSelectedResolution().Width,
-                GetSelectedResolution().Height,
-                int.Parse(SelectedTag(DpiComboBox)),
-                int.Parse(SelectedTag(GraphicsComboBox)),
-                int.Parse(SelectedTag(FpsComboBox)));
-            backupId = new GameLoopProfileService().Apply(profile);
-            RefreshBackupList();
-
-            using Process? launcher = Process.Start(new ProcessStartInfo
-            {
-                FileName = executablePath,
-                Arguments = "-startpkg com.tencent.ig -from DesktopLink",
-                UseShellExecute = true
-            });
+            using Process? launcher = Process.Start(
+                PubgLauncherService.CreateStartInfo(launcherPath));
             if (launcher is null)
-                throw new InvalidOperationException("GameLoop başlatıcısı çalıştırılamadı.");
+                throw new InvalidOperationException("PUBG başlatıcısı çalıştırılamadı.");
+            launchRequested = true;
             FooterText.Text =
-                "Ayarlar kaydedildi; başlatma isteği gönderildi. Oyunun açıldığını GameLoop'ta doğrulayın.";
+                "PUBG başlatma isteği gönderildi; sanal Android bekleniyor...";
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_windowClosed.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(60));
+            AndroidDisplayTarget target;
+            try
+            {
+                while (true)
+                {
+                    try
+                    {
+                        target = await AndroidDisplayService.FindTargetAsync(timeout.Token);
+                        break;
+                    }
+                    catch (AndroidDisplayTargetNotFoundException)
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(2), timeout.Token);
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (!_windowClosed.IsCancellationRequested)
+            {
+                throw new TimeoutException("Sanal Android 60 saniye içinde bulunamadı.");
+            }
+
+            AndroidDisplayTarget current = await AndroidDisplayService.FindTargetAsync(_windowClosed.Token);
+            if (current != target)
+                throw new InvalidOperationException("Sanal Android cihazı değişti; analiz durduruldu.");
+            FooterText.Text = "PUBG ve Android verileri okunuyor...";
+            AndroidGameDiagnosticResult result = await AndroidGameDiagnostics.Create().CaptureAsync(
+                target, requested, _performanceAdvisor.GetSnapshot, _windowClosed.Token);
+            reportPath = result.Path;
+            if (!result.Report.Samples.Any(sample => sample.PubgProcessRunning == true))
+                throw new InvalidOperationException(
+                    "PUBG ana süreci örneklerde doğrulanamadı; Android ekran ayarları değiştirilmedi.");
+            FooterText.Text = "Rapor kaydedildi; Android ekran ayarları uygulanıyor...";
+            current = await AndroidDisplayService.FindTargetAsync(_windowClosed.Token);
+            if (current != target)
+                throw new InvalidOperationException("Sanal Android cihazı değişti; ekran ayarları değiştirilmedi.");
+            string processes = await GameLoopGameDetector.RunAdbAsync(
+                target.AdbPath, _windowClosed.Token, "-s", target.Serial, "shell", "ps", "-A");
+            if (!AndroidGameDiagnostics.IsPubgRunning(processes))
+                throw new InvalidOperationException("PUBG artık çalışmıyor; Android ekran ayarları değiştirilmedi.");
+            string backup = await AndroidDisplayService.Create().ApplyAsync(
+                target, requested.Width, requested.Height, requested.Dpi, _windowClosed.Token);
+            FooterText.Text = $"Rapor kaydedildi; Android ekran boyutu ve DPI doğrulandı • {DateTime.Now:HH:mm:ss}";
+            string warnings = result.Report.Warnings.Count == 0
+                ? "" : "\n\nUyarılar:\n" + string.Join("\n", result.Report.Warnings);
+            MessageBox.Show(this,
+                $"{result.Report.Samples.Count} Android örneği ve sistem özeti kaydedildi; Android ekran boyutu ve DPI uygulandı. " +
+                $"Gerçek oyun içi FPS ve grafik kalitesi ölçülmedi veya değiştirilmedi.{warnings}\n\nRapor: {result.Path}\nEkran yedeği: {backup}",
+                "PUBG analiz raporu", MessageBoxButton.OK, MessageBoxImage.Information);
         }
+        catch (OperationCanceledException) when (_windowClosed.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            string rollbackMessage = string.Empty;
-            if (backupId is not null)
+            string message = launchRequested
+                ? $"PUBG başlatma isteği gönderildi, ancak veri toplama tamamlanamadı: {ex.Message}"
+                : $"PUBG başlatılamadı: {ex.Message}";
+            if (reportPath is not null)
+            {
+                message = $"PUBG raporu kaydedildi, ancak Android ekran ayarları tamamlanamadı: {ex.Message}\nRapor: {reportPath}";
+            }
+            else if (launchRequested && requested is not null)
             {
                 try
                 {
-                    new GameLoopProfileService().RestoreBackup(backupId);
-                    rollbackMessage = "\nAyarlar başlatma hatası nedeniyle geri yüklendi.";
+                    AndroidGameDiagnosticResult failure = AndroidGameDiagnostics.Create().SaveFailure(
+                        requested, _performanceAdvisor.GetSnapshot(),
+                        $"Veri toplama tamamlanamadı ({ex.GetType().Name}).");
+                    message += $"\nDurum raporu: {failure.Path}";
                 }
-                catch (Exception rollbackError)
+                catch (Exception saveError) when (saveError is IOException or UnauthorizedAccessException
+                    or InvalidOperationException or System.Security.SecurityException)
                 {
-                    rollbackMessage =
-                        $"\nÖnceki ayarlar otomatik geri alınamadı: {rollbackError.Message}";
+                    message += $"\nDurum raporu kaydedilemedi: {saveError.Message}";
                 }
             }
-
-            MessageBox.Show(this,
-                $"Ayarlar uygulanamadı veya GameLoop başlatılamadı: {ex.Message}{rollbackMessage}",
-                "Ayar uygulama hatası", MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            FooterText.Text = message;
+            MessageBox.Show(this, message, "PUBG analiz raporu",
+                MessageBoxButton.OK, MessageBoxImage.Error);
         }
+        finally { SetAndroidDisplayBusy(false); }
+    }
+
+    private void InspectPubgSave_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "PUBG kayıt dosyasını seçin",
+            Filter = "Kayıt dosyaları (*.sav)|*.sav|Tüm dosyalar (*.*)|*.*",
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        try
+        {
+            var fields = PubgSaveInspection.Inspect(dialog.FileName);
+            string result = fields.Count == 0
+                ? "Bilinen alan adları bulunamadı."
+                : $"Bulunan alan adları: {string.Join(", ", fields)}";
+            MessageBox.Show(this,
+                $"{result}\n\nBu yalnızca dosyada geçen adları kontrol eder; aktif kayıt olduğunu veya değerlerin nasıl yazılacağını doğrulamaz. Dosya değiştirilmedi.",
+                "PUBG kayıt incelemesi", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+            or System.Security.SecurityException)
+        {
+            MessageBox.Show(this, $"Kayıt dosyası okunamadı: {ex.Message}",
+                "PUBG kayıt incelemesi", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private async void ApplyAndroidDisplay_Click(object sender, RoutedEventArgs e)
+    {
+        if (_androidDisplayInProgress)
+            return;
+        SetAndroidDisplayBusy(true);
+        try
+        {
+            var resolution = GetSelectedResolution();
+            int dpi = int.Parse(SelectedTag(DpiComboBox));
+            AndroidDisplayTarget target = await AndroidDisplayService.FindTargetAsync(_windowClosed.Token);
+            if (MessageBox.Show(this,
+                    $"Sanal Android {target.Serial}: {resolution.Width} × {resolution.Height}, {dpi} DPI uygulanacak. " +
+                    "Bu ayar tüm Android uygulamalarını etkiler ve kalıcı olabilir. Mevcut ekran ayarları yedeklenecek. Devam edilsin mi?",
+                    "Sanal Android ekranı", MessageBoxButton.YesNo, MessageBoxImage.Warning)
+                != MessageBoxResult.Yes)
+                return;
+            AndroidDisplayTarget current = await AndroidDisplayService.FindTargetAsync(_windowClosed.Token);
+            if (current != target)
+                throw new InvalidOperationException("Sanal Android cihazı değişti; işlem durduruldu.");
+            string backup = await AndroidDisplayService.Create().ApplyAsync(
+                target, resolution.Width, resolution.Height, dpi, _windowClosed.Token);
+            MessageBox.Show(this,
+                $"Android ekran boyutu ve DPI doğrulandı. Bu işlem oyun içi grafik veya FPS ayarlarını değiştirmez.\n\nYedek: {backup}",
+                "Sanal Android ekranı", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (OperationCanceledException) when (_windowClosed.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Android ekran ayarları uygulanamadı: {ex.Message}",
+                "Sanal Android ekranı", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally { SetAndroidDisplayBusy(false); }
+    }
+
+    private async void RestoreAndroidDisplay_Click(object sender, RoutedEventArgs e)
+    {
+        if (_androidDisplayInProgress)
+            return;
+        var dialog = new OpenFileDialog
+        {
+            Title = "Android ekran yedeğini seçin",
+            Filter = "Android ekran yedeği (*.json)|*.json",
+            InitialDirectory = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "PUBGPerformanceToolkit", "AndroidDisplayBackups"),
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+        SetAndroidDisplayBusy(true);
+        try
+        {
+            AndroidDisplayTarget target = await AndroidDisplayService.FindTargetAsync(_windowClosed.Token);
+            if (MessageBox.Show(this,
+                    $"Sanal Android {target.Serial} için seçilen ekran yedeği geri yüklensin mi? " +
+                    "Bu işlem tüm Android uygulamalarını etkileyebilir.",
+                    "Android ekran yedeği", MessageBoxButton.YesNo, MessageBoxImage.Warning)
+                != MessageBoxResult.Yes)
+                return;
+            AndroidDisplayTarget current = await AndroidDisplayService.FindTargetAsync(_windowClosed.Token);
+            if (current != target)
+                throw new InvalidOperationException("Sanal Android cihazı değişti; işlem durduruldu.");
+            await AndroidDisplayService.Create().RestoreAsync(target, dialog.FileName, _windowClosed.Token);
+            MessageBox.Show(this, "Android ekran yedeği geri yüklendi ve doğrulandı.",
+                "Android ekran yedeği", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (OperationCanceledException) when (_windowClosed.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Android ekran yedeği geri yüklenemedi: {ex.Message}",
+                "Android ekran yedeği", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally { SetAndroidDisplayBusy(false); }
+    }
+
+    private void SetAndroidDisplayBusy(bool busy)
+    {
+        _androidDisplayInProgress = busy;
+        LaunchPubgButton.IsEnabled = !busy;
+        ApplyAndroidDisplayButton.IsEnabled = !busy;
+        RestoreAndroidDisplayButton.IsEnabled = !busy;
     }
 
     private void RestoreProfile_Click(object sender, RoutedEventArgs e)
