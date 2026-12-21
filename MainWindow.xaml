@@ -115,6 +115,11 @@
                             Height="38" Margin="0,16,0,0"
                             Background="#2563EB" Foreground="White"
                             BorderThickness="0" Cursor="Hand"/>
+                    <Button Content="GLPerfomanceSuite Aç / Konum Seç"
+                            Click="LaunchGLPerfomanceSuite_Click"
+                            Height="38" Margin="0,8,0,0"
+                            Background="#374151" Foreground="White"
+                            BorderThickness="0" Cursor="Hand"/>
                 </StackPanel>
                 </ScrollViewer>
             </Border>

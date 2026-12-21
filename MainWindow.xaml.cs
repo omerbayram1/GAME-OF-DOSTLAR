@@ -775,6 +775,47 @@ public partial class MainWindow : Window
         }
     }
 
+    private void LaunchGLPerfomanceSuite_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "GLPerfomanceSuite.exe dosyasını seçin",
+            Filter = "GLPerfomanceSuite (GLPerfomanceSuite.exe)|GLPerfomanceSuite.exe",
+            FileName = "GLPerfomanceSuite.exe",
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        if (!string.Equals(Path.GetFileName(dialog.FileName),
+                "GLPerfomanceSuite.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            MessageBox.Show(this, "GLPerfomanceSuite.exe dosyasını seçin.",
+                "Geçersiz dosya", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        try
+        {
+            using Process? process = Process.Start(new ProcessStartInfo
+            {
+                FileName = dialog.FileName,
+                WorkingDirectory = Path.GetDirectoryName(dialog.FileName)
+                    ?? throw new InvalidOperationException("Program klasörü belirlenemedi."),
+                UseShellExecute = true
+            });
+            if (process is null)
+                throw new InvalidOperationException("İşlem başlatılamadı.");
+            FooterText.Text = "GLPerfomanceSuite başlatma isteği gönderildi.";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this,
+                $"GLPerfomanceSuite başlatılamadı: {ex.Message}",
+                "Başlatma hatası", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
     private async void ApplyProfileAndLaunch_Click(
         object sender, RoutedEventArgs e)
     {
