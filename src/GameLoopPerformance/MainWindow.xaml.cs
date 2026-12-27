@@ -14,7 +14,16 @@ public partial class MainWindow : Window
     private readonly TempCleanupService _tempCleanupService = TempCleanupService.CreateDefault();
     private readonly WindowsPerformanceMonitor _performanceMonitor = new();
     private readonly UpdateService _updateService = new();
+    private readonly GraphicsProcessPriorityService _priorityService = new();
     private readonly DispatcherTimer _metricsTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _priorityTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private readonly string _gameShortcutStatePath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "GameLoopPerformance", "game-shortcut.txt");
+    private Task<string>? _priorityTask;
+    private IReadOnlyCollection<string> _priorityExecutables = [];
+    private bool _priorityMonitoring;
+    private string? _gameShortcutPath;
     private bool _allowClose;
     private bool _closeRestoreInProgress;
     private bool _recoveryBlocked;
@@ -27,9 +36,11 @@ public partial class MainWindow : Window
         GpuPreferenceComboBox.ItemsSource = GpuPreferenceOption.Available;
         GpuPreferenceComboBox.SelectedItem =
             GpuPreferenceOption.Available.First(static option => option.Value == 2);
+        LoadGameShortcut();
         RefreshBackups();
-        RestoreSettingsButton.IsEnabled = _optimizationService.HasPendingChanges;
+        RestoreSettingsButton.IsEnabled = HasPendingSettings;
         _metricsTimer.Tick += (_, _) => UpdatePerformanceMetrics();
+        _priorityTimer.Tick += async (_, _) => await ScanProcessPriorityAsync();
         Loaded += async (_, _) => await InitializeAsync();
         Closed += (_, _) => _metricsTimer.Stop();
         Closing += Window_Closing;
@@ -224,17 +235,17 @@ public partial class MainWindow : Window
     private async Task InitializeAsync()
     {
         SetBusy(true, "GameLoop ve Windows ayarları hazırlanıyor...");
-        if (_optimizationService.HasPendingChanges)
+        if (HasPendingSettings)
         {
             try
             {
-                await _optimizationService.RestorePreviousSettingsAsync();
+                await RestoreAllSettingsAsync();
                 RestoreSettingsButton.IsEnabled = false;
                 StatusText.Text = "Önceki uygulama oturumundan kalan ayarlar geri yüklendi.";
             }
             catch (Exception exception)
             {
-                _recoveryBlocked = _optimizationService.HasPendingChanges;
+                _recoveryBlocked = HasPendingSettings;
                 ShowError("Önceki oturumun ayarları geri yüklenemedi.", exception);
             }
         }
@@ -248,7 +259,11 @@ public partial class MainWindow : Window
         await CheckForUpdatesAsync(showUpToDate: false);
     }
 
-    private async void LaunchGameButton_Click(object sender, RoutedEventArgs e)
+    private async void LaunchGameButton_Click(object sender, RoutedEventArgs e) => await LaunchAsync(directGame: false);
+
+    private async void LaunchPubgButton_Click(object sender, RoutedEventArgs e) => await LaunchAsync(directGame: true);
+
+    private async Task LaunchAsync(bool directGame)
     {
         if (_recoveryBlocked)
         {
@@ -265,9 +280,22 @@ public partial class MainWindow : Window
             return;
         }
 
+        try
+        {
+            if (directGame && !HasValidGameShortcut() && !SelectGameShortcut())
+            {
+                return;
+            }
+        }
+        catch (Exception exception)
+        {
+            ShowError("Oyun kısayolu seçilemedi.", exception);
+            return;
+        }
+
         if (PowerPlanComboBox.SelectedItem is not PowerPlan plan ||
             GpuPreferenceComboBox.SelectedItem is not GpuPreferenceOption gpuPreference ||
-            LaunchPathComboBox.SelectedItem is not string launchPath)
+            (!directGame && LaunchPathComboBox.SelectedItem is not string))
         {
             MessageBox.Show(
                 "Başlatmadan önce Windows güç planı ve GameLoop çalıştırılabilir dosyasını seç.",
@@ -277,6 +305,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        var launchPath = directGame ? _gameShortcutPath! : (string)LaunchPathComboBox.SelectedItem;
         var executables = _inventoryScanner.GetGameLoopExecutables();
         if (executables.Count == 0)
         {
@@ -289,7 +318,7 @@ public partial class MainWindow : Window
         }
 
         if (MessageBox.Show(
-                $"\"{plan.Name}\" güç planı, Windows Oyun Modu ve \"{gpuPreference.Name}\" GPU tercihi {executables.Count} GameLoop .exe dosyası için uygulanıp GameLoop başlatılacak. Uygulamayı kapatınca önceki ayarlar geri yüklenecek.\n\nDevam edilsin mi?",
+                $"\"{plan.Name}\" güç planı, Windows Oyun Modu ve \"{gpuPreference.Name}\" GPU tercihi {executables.Count} GameLoop .exe dosyası için uygulanacak. {(directGame ? "Seçilen oyun kısayolu açılacak; GameLoop altyapısı ve gerekirse penceresi çalışacaktır." : "GameLoop başlatılacak.")}{(HighPriorityCheckBox.IsChecked == true ? " OpenGL/Vulkan DLL kullanan işlemler yüksek öncelik için izlenecek." : "")} Uygulamayı kapatınca önceki ayarlar geri yüklenecek.\n\nDevam edilsin mi?",
                 "PUBG Mobile Beta için başlat",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question) != MessageBoxResult.Yes)
@@ -307,37 +336,50 @@ public partial class MainWindow : Window
             Process? process;
             try
             {
-                process = Process.Start(new ProcessStartInfo
+                var startInfo = new ProcessStartInfo
                 {
                     FileName = launchPath,
-                    WorkingDirectory = Path.GetDirectoryName(launchPath)!,
                     UseShellExecute = true
-                });
+                };
+                if (!directGame)
+                {
+                    startInfo.WorkingDirectory = Path.GetDirectoryName(launchPath)!;
+                }
+
+                process = Process.Start(startInfo);
             }
             catch (System.ComponentModel.Win32Exception exception) when (exception.NativeErrorCode == 1223)
             {
                 throw new InvalidOperationException(
                     "GameLoop için Windows yönetici izni onaylanmadı; ayarlar geri alınacak.", exception);
             }
-            if (process is null)
+            if (process is null && !directGame)
             {
                 throw new InvalidOperationException("GameLoop başlatılamadı.");
             }
 
-            process.Dispose();
-            RestoreSettingsButton.IsEnabled = _optimizationService.HasPendingChanges;
+            process?.Dispose();
+            if (HighPriorityCheckBox.IsChecked == true)
+            {
+                StartPriorityMonitoring(executables);
+            }
+
+            RestoreSettingsButton.IsEnabled = HasPendingSettings;
             CurrentPowerPlanText.Text = $"Etkin güç planı: {plan.Name}";
-            StatusText.Text = "GameLoop seçilen ayarlarla başlatıldı. PUBG Mobile Beta'yı emulator içinden aç; bu pencere kapanınca önceki Windows ayarları geri yüklenir.";
-            GameLoopStatusText.Text = "GameLoop başlatıldı";
+            StatusText.Text = directGame
+                ? "Oyun kısayolu Windows'a gönderildi. Oyunun açıldığı doğrulanmadı; GameLoop altyapısı veya penceresi açılabilir."
+                : "GameLoop başlatıldı. PUBG Mobile Beta'yı emülatör içinden aç; bu pencere kapanınca önceki Windows ayarları geri yüklenir.";
+            GameLoopStatusText.Text = directGame ? "Başlatma isteği gönderildi" : "GameLoop başlatıldı";
         }
+
         catch (Exception exception)
         {
             var message = exception;
-            if (_optimizationService.HasPendingChanges)
+            if (HasPendingSettings || _priorityMonitoring)
             {
                 try
                 {
-                    await _optimizationService.RestorePreviousSettingsAsync();
+                    await RestoreAllSettingsAsync();
                     _recoveryBlocked = false;
                     RestoreSettingsButton.IsEnabled = false;
                     await LoadPowerPlansAsync();
@@ -345,7 +387,7 @@ public partial class MainWindow : Window
                 catch (Exception restoreException)
                 {
                     message = new AggregateException(exception, restoreException);
-                    _recoveryBlocked = _optimizationService.HasPendingChanges;
+                    _recoveryBlocked = HasPendingSettings;
                     RestoreSettingsButton.IsEnabled = true;
                 }
             }
@@ -358,9 +400,95 @@ public partial class MainWindow : Window
         }
     }
 
+    private void BrowseShortcutButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            SelectGameShortcut();
+        }
+        catch (Exception exception)
+        {
+            ShowError("Oyun kısayolu kaydedilemedi.", exception);
+        }
+    }
+
+    private bool SelectGameShortcut()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "GameLoop'un PUBG Mobile Beta kısayolunu seç",
+            Filter = "Windows kısayolu (*.lnk)|*.lnk",
+            CheckFileExists = true,
+            DereferenceLinks = false,
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
+        };
+        if (dialog.ShowDialog(this) != true)
+        {
+            return false;
+        }
+
+        var path = Path.GetFullPath(dialog.FileName);
+        if (!string.Equals(Path.GetExtension(path), ".lnk", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("Yalnızca Windows .lnk kısayolu seçilebilir.");
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(_gameShortcutStatePath)!);
+        File.WriteAllText(_gameShortcutStatePath, path);
+        _gameShortcutPath = path;
+        UpdateGameShortcutDisplay();
+        return true;
+    }
+
+    private void LoadGameShortcut()
+    {
+        try
+        {
+            if (File.Exists(_gameShortcutStatePath))
+            {
+                _gameShortcutPath = File.ReadAllText(_gameShortcutStatePath).Trim();
+                UpdateGameShortcutDisplay();
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            GameShortcutStatusText.Text = $"Oyun kısayolu okunamadı: {exception.Message}";
+        }
+    }
+
+    private bool HasValidGameShortcut() =>
+        !string.IsNullOrWhiteSpace(_gameShortcutPath) &&
+        string.Equals(Path.GetExtension(_gameShortcutPath), ".lnk", StringComparison.OrdinalIgnoreCase) &&
+        File.Exists(_gameShortcutPath);
+
+    private void UpdateGameShortcutDisplay()
+    {
+        GameShortcutIcon.Source = null;
+        GameShortcutIcon.Visibility = Visibility.Collapsed;
+        GameIconPlaceholder.Visibility = Visibility.Visible;
+        if (!HasValidGameShortcut())
+        {
+            GameShortcutStatusText.Text = "Kaydedilen oyun kısayolu bulunamadı; yeniden seç.";
+            return;
+        }
+
+        GameShortcutStatusText.Text = $"Seçilen kısayol: {_gameShortcutPath}";
+        try
+        {
+            GameShortcutIcon.Source = ShortcutIconService.Read(_gameShortcutPath!);
+            GameShortcutIcon.Visibility = Visibility.Visible;
+            GameIconPlaceholder.Visibility = Visibility.Collapsed;
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException or
+                                           ArgumentException or System.Runtime.InteropServices.ExternalException)
+        {
+            GameShortcutStatusText.Text += $"\nKısayol simgesi okunamadı: {exception.Message}";
+        }
+    }
+
     private async void RestoreSettingsButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!_optimizationService.HasPendingChanges)
+        if (!HasPendingSettings && !_priorityMonitoring)
         {
             RestoreSettingsButton.IsEnabled = false;
             StatusText.Text = "Geri alınacak değişiklik yok.";
@@ -368,7 +496,7 @@ public partial class MainWindow : Window
         }
 
         if (MessageBox.Show(
-                "Önceki güç planı, Windows Oyun Modu ve GPU tercihleri geri yüklenecek. Devam edilsin mi?",
+                "İşlem önceliği izleme durdurulacak; önceki işlem öncelikleri, güç planı, Windows Oyun Modu ve GPU tercihleri geri yüklenecek. Devam edilsin mi?",
                 "Değişiklikleri geri al",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning) != MessageBoxResult.Yes)
@@ -379,23 +507,144 @@ public partial class MainWindow : Window
         try
         {
             SetBusy(true, "Önceki sistem ayarları geri yükleniyor...");
-            await _optimizationService.RestorePreviousSettingsAsync();
+            await RestoreAllSettingsAsync();
             RestoreSettingsButton.IsEnabled = false;
             await LoadPowerPlansAsync();
             InventoryGrid.ItemsSource = await Task.Run(_inventoryScanner.Scan);
             _recoveryBlocked = false;
-            StatusText.Text = "Önceki güç planı, Windows Oyun Modu ve GPU tercihleri geri yüklendi.";
+            StatusText.Text = "Kaydedilen işlem öncelikleri ve Windows ayarları geri yüklendi.";
         }
         catch (Exception exception)
         {
-            _recoveryBlocked = _optimizationService.HasPendingChanges;
+            _recoveryBlocked = HasPendingSettings;
             ShowError("Bazı ayarlar geri yüklenemedi.", exception);
-            RestoreSettingsButton.IsEnabled = _optimizationService.HasPendingChanges;
+            RestoreSettingsButton.IsEnabled = HasPendingSettings || _priorityMonitoring;
         }
         finally
         {
             SetBusy(false);
         }
+    }
+
+    private bool HasPendingSettings =>
+        _optimizationService.HasPendingChanges || _priorityService.HasPendingChanges;
+
+    private void StartPriorityButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_recoveryBlocked)
+        {
+            MessageBox.Show("Önceki ayarlar geri yüklenmeden yeni izleme başlatılamaz.",
+                "Ayar kurtarma gerekli", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        try
+        {
+            var executables = _inventoryScanner.GetGameLoopExecutables();
+            if (executables.Count == 0)
+            {
+                throw new InvalidOperationException("İzlenecek GameLoop çalıştırılabilir dosyası bulunamadı.");
+            }
+
+            StartPriorityMonitoring(executables);
+        }
+        catch (Exception exception)
+        {
+            ShowError("İşlem önceliği izleme başlatılamadı.", exception);
+        }
+    }
+
+    private void StartPriorityMonitoring(IReadOnlyCollection<string> executables)
+    {
+        _priorityExecutables = executables;
+        _priorityMonitoring = true;
+        _priorityTimer.Start();
+        StartPriorityButton.IsEnabled = false;
+        HighPriorityCheckBox.IsEnabled = false;
+        RestoreSettingsButton.IsEnabled = true;
+        PriorityStatusText.Text = "OpenGL/Vulkan kullanan GameLoop işlemleri aranıyor...";
+        _ = ScanProcessPriorityAsync();
+    }
+
+    private async Task ScanProcessPriorityAsync()
+    {
+        if (!_priorityMonitoring || _priorityTask is { IsCompleted: false })
+        {
+            return;
+        }
+
+        var task = Task.Run(() => _priorityService.Apply(_priorityExecutables));
+        _priorityTask = task;
+        try
+        {
+            var result = await task;
+            if (_priorityMonitoring)
+            {
+                PriorityStatusText.Text = result;
+                RestoreSettingsButton.IsEnabled = !_isBusy && (HasPendingSettings || _priorityMonitoring);
+            }
+        }
+        catch (Exception exception)
+        {
+            _priorityTimer.Stop();
+            _priorityMonitoring = false;
+            _recoveryBlocked = HasPendingSettings;
+            PriorityStatusText.Text = $"İşlem önceliği izleme durduruldu: {exception.Message}";
+            SetBusy(_isBusy);
+        }
+        finally
+        {
+            if (ReferenceEquals(_priorityTask, task))
+            {
+                _priorityTask = null;
+            }
+        }
+    }
+
+    private async Task RestoreAllSettingsAsync()
+    {
+        _priorityMonitoring = false;
+        _priorityTimer.Stop();
+        if (_priorityTask is { } task)
+        {
+            try
+            {
+                await task;
+            }
+            catch (Exception exception)
+            {
+                PriorityStatusText.Text = $"İzleme hatası: {exception.Message}";
+            }
+        }
+
+        var errors = new List<Exception>();
+        try
+        {
+            _priorityService.Restore();
+        }
+        catch (Exception exception)
+        {
+            errors.Add(exception);
+        }
+
+        if (_optimizationService.HasPendingChanges)
+        {
+            try
+            {
+                await _optimizationService.RestorePreviousSettingsAsync();
+            }
+            catch (Exception exception)
+            {
+                errors.Add(exception);
+            }
+        }
+
+        if (errors.Count != 0)
+        {
+            throw new AggregateException("Bazı ayarlar geri yüklenemedi.", errors);
+        }
+
+        PriorityStatusText.Text = "İşlem önceliği izlenmiyor.";
     }
 
     private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
@@ -412,7 +661,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (!_optimizationService.HasPendingChanges)
+        if (!HasPendingSettings && !_priorityMonitoring && _priorityTask is null)
         {
             return;
         }
@@ -427,7 +676,7 @@ public partial class MainWindow : Window
         SetBusy(true, "Uygulama kapanmadan önce ayarlar geri yükleniyor...");
         try
         {
-            await _optimizationService.RestorePreviousSettingsAsync();
+            await RestoreAllSettingsAsync();
             _allowClose = true;
             Close();
         }
@@ -615,7 +864,12 @@ public partial class MainWindow : Window
         CleanTempButton.IsEnabled = !isBusy;
         UpdateButton.IsEnabled = !isBusy;
         LaunchGameButton.IsEnabled = !isBusy && !_recoveryBlocked;
-        RestoreSettingsButton.IsEnabled = !isBusy && _optimizationService.HasPendingChanges;
+        LaunchPubgButton.IsEnabled = !isBusy && !_recoveryBlocked;
+        GameShortcutButton.IsEnabled = !isBusy && !_recoveryBlocked;
+        BrowseShortcutButton.IsEnabled = !isBusy;
+        RestoreSettingsButton.IsEnabled = !isBusy && (HasPendingSettings || _priorityMonitoring);
+        StartPriorityButton.IsEnabled = !isBusy && !_recoveryBlocked && !_priorityMonitoring;
+        HighPriorityCheckBox.IsEnabled = !isBusy && !_priorityMonitoring;
         PowerPlanComboBox.IsEnabled = !isBusy;
         GpuPreferenceComboBox.IsEnabled = !isBusy;
         LaunchPathComboBox.IsEnabled = !isBusy;

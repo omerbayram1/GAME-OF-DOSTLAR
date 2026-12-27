@@ -1,4 +1,5 @@
 using GameLoopPerformance.Core;
+using GameLoopPerformance;
 
 var temporaryRoot = Path.Combine(Path.GetTempPath(), $"gameloop-performance-tests-{Guid.NewGuid():N}");
 var settingsRoot = Path.Combine(temporaryRoot, "Roaming", "Tencent", "GameLoop");
@@ -108,7 +109,35 @@ try
         () => UpdateArchive.ExtractVerifiedAsync(unsafeArchive, unsafeHash, Path.Combine(temporaryRoot, "unsafe.exe")),
         "Update archives must reject path traversal entries.");
 
-    Console.WriteLine("All core backup, cleanup, and update archive safety tests passed.");
+    var priorityState = Path.Combine(temporaryRoot, "priority-state.json");
+    var priorityService = new GraphicsProcessPriorityService(priorityState);
+    using (var current = System.Diagnostics.Process.GetCurrentProcess())
+    {
+        await File.WriteAllTextAsync(priorityState, System.Text.Json.JsonSerializer.Serialize(new[]
+        {
+            new { ProcessId = int.MaxValue, StartTicks = 1L, ExecutablePath = "missing.exe", OriginalPriority = 32 },
+            new { ProcessId = current.Id, StartTicks = current.StartTime.ToUniversalTime().Ticks - 1, ExecutablePath = "wrong.exe", OriginalPriority = 32 }
+        }));
+        priorityService.Restore();
+        Assert(!File.Exists(priorityState), "Exited or reused process IDs must not be modified or block recovery.");
+
+        await File.WriteAllTextAsync(priorityState, System.Text.Json.JsonSerializer.Serialize(new[]
+        {
+            new { ProcessId = current.Id, StartTicks = current.StartTime.ToUniversalTime().Ticks, ExecutablePath = "wrong.exe", OriginalPriority = 32 }
+        }));
+        await AssertThrowsAsync<AggregateException>(
+            () => { priorityService.Restore(); return Task.CompletedTask; },
+            "Recovery must reject a live process outside approved GameLoop paths.");
+        Assert(File.Exists(priorityState), "Rejected recovery entries must be retained.");
+    }
+
+    await File.WriteAllTextAsync(priorityState, "invalid json");
+    await AssertThrowsAsync<System.Text.Json.JsonException>(
+        () => { priorityService.Restore(); return Task.CompletedTask; },
+        "Invalid priority recovery data must not be silently discarded.");
+    Assert(File.Exists(priorityState), "Invalid priority recovery data must be retained for investigation.");
+
+    Console.WriteLine("All core backup, cleanup, update, and priority recovery safety tests passed.");
 }
 finally
 {

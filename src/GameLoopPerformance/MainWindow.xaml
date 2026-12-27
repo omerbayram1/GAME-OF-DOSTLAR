@@ -3,18 +3,18 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="GameLoop Performance" Height="820" Width="1280"
         MinHeight="680" MinWidth="1000" WindowStartupLocation="CenterScreen"
-        Background="#071418" Foreground="#E8F4F4" FontFamily="Segoe UI">
+        Background="#180909" Foreground="#FFF1EB" FontFamily="Segoe UI">
     <Window.Resources>
-        <SolidColorBrush x:Key="MutedBrush" Color="#A8C2C5"/>
-        <SolidColorBrush x:Key="AccentBrush" Color="#57EAC3"/>
+        <SolidColorBrush x:Key="MutedBrush" Color="#DCB5A9"/>
+        <SolidColorBrush x:Key="AccentBrush" Color="#FF7852"/>
 
         <Style TargetType="TextBlock">
-            <Setter Property="Foreground" Value="#E8F4F4"/>
+            <Setter Property="Foreground" Value="#FFF1EB"/>
         </Style>
         <Style TargetType="Button">
-            <Setter Property="Foreground" Value="#E8F4F4"/>
-            <Setter Property="Background" Value="#14333A"/>
-            <Setter Property="BorderBrush" Value="#2C5960"/>
+            <Setter Property="Foreground" Value="#FFF1EB"/>
+            <Setter Property="Background" Value="#511B19"/>
+            <Setter Property="BorderBrush" Value="#863C30"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="16,10"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -40,11 +40,11 @@
             </Setter>
         </Style>
         <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Background" Value="#125A43"/>
-            <Setter Property="BorderBrush" Value="#54D98A"/>
+            <Setter Property="Background" Value="#A42A17"/>
+            <Setter Property="BorderBrush" Value="#FF8C52"/>
         </Style>
         <Style x:Key="NavButton" TargetType="RadioButton">
-            <Setter Property="Foreground" Value="#C8DCDD"/>
+            <Setter Property="Foreground" Value="#F1D1C8"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="1"/>
@@ -62,11 +62,11 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="NavBorder" Property="Background" Value="#13383D"/>
+                                <Setter TargetName="NavBorder" Property="Background" Value="#52201B"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="NavBorder" Property="Background" Value="#125A43"/>
-                                <Setter TargetName="NavBorder" Property="BorderBrush" Value="#57EAC3"/>
+                                <Setter TargetName="NavBorder" Property="Background" Value="#A42A17"/>
+                                <Setter TargetName="NavBorder" Property="BorderBrush" Value="#FF7852"/>
                                 <Setter Property="Foreground" Value="White"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -75,12 +75,12 @@
             </Setter>
         </Style>
         <Style TargetType="DataGrid">
-            <Setter Property="Background" Value="#0D2429"/>
-            <Setter Property="Foreground" Value="#E8F4F4"/>
-            <Setter Property="BorderBrush" Value="#285058"/>
-            <Setter Property="RowBackground" Value="#0D2429"/>
-            <Setter Property="AlternatingRowBackground" Value="#112C31"/>
-            <Setter Property="HorizontalGridLinesBrush" Value="#23464B"/>
+            <Setter Property="Background" Value="#2D1111"/>
+            <Setter Property="Foreground" Value="#FFF1EB"/>
+            <Setter Property="BorderBrush" Value="#77352C"/>
+            <Setter Property="RowBackground" Value="#2D1111"/>
+            <Setter Property="AlternatingRowBackground" Value="#431818"/>
+            <Setter Property="HorizontalGridLinesBrush" Value="#63302A"/>
             <Setter Property="GridLinesVisibility" Value="Horizontal"/>
             <Setter Property="HeadersVisibility" Value="Column"/>
             <Setter Property="CanUserAddRows" Value="False"/>
@@ -88,10 +88,10 @@
             <Setter Property="AutoGenerateColumns" Value="False"/>
         </Style>
         <Style TargetType="DataGridColumnHeader">
-            <Setter Property="Background" Value="#17353A"/>
-            <Setter Property="Foreground" Value="#E8F4F4"/>
+            <Setter Property="Background" Value="#511D1B"/>
+            <Setter Property="Foreground" Value="#FFF1EB"/>
             <Setter Property="Padding" Value="8"/>
-            <Setter Property="BorderBrush" Value="#285058"/>
+            <Setter Property="BorderBrush" Value="#77352C"/>
             <Setter Property="BorderThickness" Value="0,0,1,1"/>
         </Style>
         <Style TargetType="DataGridCell">
@@ -100,8 +100,8 @@
         </Style>
         <Style TargetType="ComboBox">
             <Setter Property="Height" Value="36"/>
-            <Setter Property="Foreground" Value="#102A2D"/>
-            <Setter Property="Background" Value="#E8F4F4"/>
+            <Setter Property="Foreground" Value="#301010"/>
+            <Setter Property="Background" Value="#FFF1EB"/>
         </Style>
     </Window.Resources>
 
@@ -110,7 +110,7 @@
             <RowDefinition Height="64"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
-        <Border Grid.Row="0" Background="#0A1B1F" BorderBrush="#25474B" BorderThickness="0,0,0,1">
+        <Border Grid.Row="0" Background="#230B0B" BorderBrush="#653029" BorderThickness="0,0,0,1">
             <Grid Margin="18,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -118,7 +118,7 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Background="#133B3B" BorderBrush="#37877A" BorderThickness="1" CornerRadius="8"
+                    <Border Background="#56201A" BorderBrush="#BA5036" BorderThickness="1" CornerRadius="8"
                             Width="40" Height="40" Margin="0,0,12,0">
                         <TextBlock Text="GP" FontSize="16" FontWeight="Bold" Foreground="{StaticResource AccentBrush}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -129,7 +129,7 @@
                     </StackPanel>
                 </StackPanel>
                 <Border Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center"
-                        Background="#102F2C" BorderBrush="#285F56" BorderThickness="1" CornerRadius="14" Padding="12,6">
+                        Background="#3B1512" BorderBrush="#8C392B" BorderThickness="1" CornerRadius="14" Padding="12,6">
                     <TextBlock x:Name="GameLoopStatusText" Text="GameLoop durumu okunuyor..."
                                Foreground="{StaticResource AccentBrush}"/>
                 </Border>
@@ -146,7 +146,7 @@
                 <ColumnDefinition Width="205"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
-            <Border Background="#0D272C" BorderBrush="#25474B" BorderThickness="0,0,1,0">
+            <Border Background="#351313" BorderBrush="#653029" BorderThickness="0,0,1,0">
                 <DockPanel Margin="12,18">
                     <StackPanel DockPanel.Dock="Bottom">
                         <TextBlock Text="GAMELOOP" Foreground="{StaticResource AccentBrush}" FontSize="11" FontWeight="Bold"/>
@@ -187,27 +187,36 @@
                                 <TextBlock Text="GameLoop ve PUBG Mobile Beta için kontrol merkezi"
                                            Foreground="{StaticResource MutedBrush}" Margin="0,6,0,24"/>
                                 <TextBlock Text="GameLoop" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12"/>
-                                <Border Background="#102B2F" BorderBrush="#28545A" BorderThickness="1"
+                                <Border Background="#381515" BorderBrush="#79372C" BorderThickness="1"
                                         CornerRadius="9" Padding="20" MaxWidth="440" HorizontalAlignment="Left">
                                     <StackPanel>
-                                        <Border Background="#15473F" CornerRadius="8" Width="72" Height="72" HorizontalAlignment="Left">
-                                            <TextBlock Text="▶" FontSize="25" Foreground="{StaticResource AccentBrush}"
-                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <Border Background="#6A241A" CornerRadius="8" Width="72" Height="72" HorizontalAlignment="Left">
+                                            <Grid>
+                                                <TextBlock x:Name="GameIconPlaceholder" Text="▶" FontSize="25" Foreground="{StaticResource AccentBrush}"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                <Image x:Name="GameShortcutIcon" Visibility="Collapsed" Stretch="Uniform" Margin="4"/>
+                                            </Grid>
                                         </Border>
                                         <TextBlock Text="PUBG Mobile Beta" FontSize="18" FontWeight="Bold" Margin="0,16,0,5"/>
-                                        <TextBlock Text="GameLoop'u açtıktan sonra oyunu emülatör içinden başlat."
+                                        <TextBlock Text="GameLoop'un PUBG Beta kısayolunu seç ve oyunu buradan aç."
                                                    Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="GameShortcutStatusText" Text="Oyun kısayolu seçilmedi."
+                                                   Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                                        <Button x:Name="BrowseShortcutButton" Content="Oyun kısayolu seç"
+                                                Click="BrowseShortcutButton_Click" Margin="0,12,0,0"/>
+                                        <Button x:Name="GameShortcutButton" Content="PUBG Mobile Beta'yı başlat"
+                                                Click="LaunchPubgButton_Click" Style="{StaticResource PrimaryButton}" Margin="0,8,0,0"/>
                                     </StackPanel>
                                 </Border>
                                 <TextBlock Text="Sistem özeti" FontSize="16" FontWeight="SemiBold" Margin="0,26,0,12"/>
                                 <UniformGrid Columns="2" MaxWidth="700" HorizontalAlignment="Left">
-                                    <Border Background="#102B2F" CornerRadius="8" Padding="18" Margin="0,0,10,0">
+                                    <Border Background="#381515" CornerRadius="8" Padding="18" Margin="0,0,10,0">
                                         <StackPanel>
                                             <TextBlock Text="CPU kullanımı" Foreground="{StaticResource MutedBrush}"/>
                                             <TextBlock x:Name="CpuUsageText" Text="Ölçülüyor..." FontSize="25" FontWeight="Bold" Margin="0,8,0,0"/>
                                         </StackPanel>
                                     </Border>
-                                    <Border Background="#102B2F" CornerRadius="8" Padding="18">
+                                    <Border Background="#381515" CornerRadius="8" Padding="18">
                                         <StackPanel>
                                             <TextBlock Text="Bellek kullanımı" Foreground="{StaticResource MutedBrush}"/>
                                             <TextBlock x:Name="MemoryUsageText" Text="Ölçülüyor..." FontSize="23" FontWeight="Bold" Margin="0,8,0,0"/>
@@ -223,7 +232,7 @@
                                 <TextBlock Text="Ekran ve Performans" FontSize="28" FontWeight="Bold"/>
                                 <TextBlock Text="Windows güç planını ve GameLoop için GPU tercihini seç."
                                            Foreground="{StaticResource MutedBrush}" Margin="0,6,0,24"/>
-                                <Border Background="#102B2F" BorderBrush="#28545A" BorderThickness="1" CornerRadius="9" Padding="22">
+                                <Border Background="#381515" BorderBrush="#79372C" BorderThickness="1" CornerRadius="9" Padding="22">
                                     <StackPanel>
                                         <TextBlock x:Name="CurrentPowerPlanText" Text="Etkin güç planı: okunuyor..."
                                                    Foreground="{StaticResource MutedBrush}" Margin="0,0,0,18"/>
@@ -233,13 +242,58 @@
                                         <ComboBox x:Name="GpuPreferenceComboBox" DisplayMemberPath="Name" Margin="0,0,0,16"/>
                                         <TextBlock Text="GameLoop başlatıcısı" FontWeight="SemiBold" Margin="0,0,0,6"/>
                                         <ComboBox x:Name="LaunchPathComboBox" Margin="0,0,0,18"/>
+                                        <CheckBox x:Name="HighPriorityCheckBox" IsChecked="True" Foreground="#FFF1EB" Margin="0,0,0,8"
+                                                  Content="Başlatma sonrası OpenGL / Vulkan işlemlerini yüksek öncelikte izle"/>
+                                        <TextBlock Text="Yalnızca GameLoop klasöründeki ilgili DLL'i gerçekten yükleyen işlemler etkilenir. Yüksek öncelik diğer uygulamaları yavaşlatabilir."
+                                                   Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                        <Button x:Name="StartPriorityButton" Content="Çalışan işlemleri izlemeye başla"
+                                                Click="StartPriorityButton_Click" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                                        <TextBlock x:Name="PriorityStatusText" Text="İşlem önceliği izlenmiyor." TextWrapping="Wrap"
+                                                   Foreground="{StaticResource MutedBrush}" Margin="0,0,0,14"/>
                                         <Button x:Name="RestoreSettingsButton" Content="Değişiklikleri geri al"
                                                 Click="RestoreSettingsButton_Click" HorizontalAlignment="Left"/>
+                                        <Button x:Name="LaunchGameButton" Content="Yalnızca GameLoop'u başlat"
+                                                Click="LaunchGameButton_Click" HorizontalAlignment="Left" Margin="0,12,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="PUBG grafik ön ayarları" FontSize="20" FontWeight="SemiBold" Margin="0,22,0,4"/>
+                                <TextBlock Text="Aşağıdaki ayarlar henüz okunamıyor veya uygulanamıyor. Etkin değerleri göstermek için GameLoop/PUBG kayıt biçimi doğrulanmalı."
+                                           Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Background="#381515" BorderBrush="#79372C" BorderThickness="1" CornerRadius="9" Padding="18" Margin="0,0,8,0">
+                                        <StackPanel>
+                                            <TextBlock Text="Render çözünürlüğü" FontWeight="SemiBold" FontSize="16"/>
+                                            <TextBlock Text="720p  •  1080p  •  2K  •  4K" Margin="0,12,0,8"/>
+                                            <TextBlock Text="iPad görünümü / en-boy oranı" FontWeight="SemiBold" Margin="0,8,0,4"/>
+                                            <TextBlock Text="Örnek: 1920 × 1440. Cihaz kimliği değiştirilmez."
+                                                       TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="1" Background="#381515" BorderBrush="#79372C" BorderThickness="1" CornerRadius="9" Padding="18" Margin="8,0,0,0">
+                                        <StackPanel>
+                                            <TextBlock Text="Render ayrıntıları" FontWeight="SemiBold" FontSize="16"/>
+                                            <TextBlock Text="Akıcı  •  Dengeli  •  HD" Margin="0,12,0,8"/>
+                                            <TextBlock Text="GameLoop FPS sınırı" FontWeight="SemiBold" Margin="0,8,0,4"/>
+                                            <TextBlock Text="Örnek: 240 FPS. Kullanılabilir değerler GameLoop sürümüne bağlıdır."
+                                                       TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}"/>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                                <Border Background="#381515" BorderBrush="#79372C" BorderThickness="1" CornerRadius="9" Padding="18" Margin="0,16,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="PUBG Mobile ön ayarları" FontWeight="SemiBold" FontSize="16"/>
+                                        <TextBlock Text="Maç grafikleri  •  Maç FPS  •  Lobi grafikleri  •  Lobi FPS" TextWrapping="Wrap" Margin="0,12,0,8"/>
+                                        <TextBlock Text="Örnek seçenekler: Akıcı, Ultra HDR ve Ultra Ekstrem. Bu değerler kayıtlı veya uygulanmış olarak gösterilmez."
+                                                   TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}"/>
                                     </StackPanel>
                                 </Border>
                                 <TextBlock Text="Başlatma, seçilen Windows ayarlarını uygular; uygulama kapanırken önceki değerler geri yüklenir. FPS ve sıcaklık ölçümü henüz desteklenmiyor."
                                            Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,16,0,0"/>
-                                <Border Background="#102B2F" BorderBrush="#28545A" BorderThickness="1" CornerRadius="9" Padding="22" Margin="0,20,0,0">
+                                <Border Background="#381515" BorderBrush="#79372C" BorderThickness="1" CornerRadius="9" Padding="22" Margin="0,20,0,0">
                                     <StackPanel>
                                         <TextBlock Text="GameLoop işleme modu" FontSize="18" FontWeight="SemiBold"/>
                                         <TextBlock Text="Vulkan Modu  •  OpenGL Modu  •  Oto" Foreground="{StaticResource AccentBrush}" Margin="0,12,0,8"/>
@@ -249,7 +303,7 @@
                                                    Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
                                     </StackPanel>
                                 </Border>
-                                <Border Background="#102B2F" BorderBrush="#28545A" BorderThickness="1" CornerRadius="9" Padding="22" Margin="0,16,0,0">
+                                <Border Background="#381515" BorderBrush="#79372C" BorderThickness="1" CornerRadius="9" Padding="22" Margin="0,16,0,0">
                                     <StackPanel>
                                         <TextBlock Text="Oyun ekran ayarları" FontSize="18" FontWeight="SemiBold"/>
                                         <TextBlock Text="Çözünürlük, FPS sınırı ve diğer oyun grafikleri GameLoop veya oyunun kendi ayarlarından yapılmalıdır; bu uygulama bunları değiştirmez."
@@ -319,14 +373,14 @@
                     </TabItem>
                 </TabControl>
 
-                <Border Grid.Row="1" Background="#102B2F" BorderBrush="#28545A" BorderThickness="1"
+                <Border Grid.Row="1" Background="#381515" BorderBrush="#79372C" BorderThickness="1"
                         CornerRadius="9" Padding="10" Margin="0,20,0,0">
                     <StackPanel>
                         <UniformGrid Columns="3">
                             <Button x:Name="ScanButton" Content="Sistemi analiz et" Click="ScanButton_Click" Margin="0,0,8,0"/>
                             <Button Content="Performans ayarları" Tag="1" Click="NavigateButton_Click" Margin="0,0,8,0"/>
-                            <Button x:Name="LaunchGameButton" Content="Ayarlarla GameLoop'u başlat"
-                                    Style="{StaticResource PrimaryButton}" Click="LaunchGameButton_Click"/>
+                            <Button x:Name="LaunchPubgButton" Content="PUBG Mobile Beta'yı başlat"
+                                    Style="{StaticResource PrimaryButton}" Click="LaunchPubgButton_Click"/>
                         </UniformGrid>
                         <TextBlock x:Name="StatusText" Text="Hazır." Foreground="{StaticResource MutedBrush}"
                                    Margin="4,8,4,0" TextWrapping="Wrap"/>

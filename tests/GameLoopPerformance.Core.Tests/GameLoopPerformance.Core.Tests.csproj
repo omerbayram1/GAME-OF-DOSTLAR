@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\GameLoopPerformance.Core\GameLoopPerformance.Core.csproj" />
+    <Compile Include="..\..\src\GameLoopPerformance\GraphicsProcessPriorityService.cs" Link="GraphicsProcessPriorityService.cs" />
   </ItemGroup>
 </Project>
