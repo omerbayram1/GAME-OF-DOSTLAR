@@ -1,0 +1,338 @@
+<Window x:Class="GameLoopPerformance.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="GameLoop Performance" Height="820" Width="1280"
+        MinHeight="680" MinWidth="1000" WindowStartupLocation="CenterScreen"
+        Background="#071418" Foreground="#E8F4F4" FontFamily="Segoe UI">
+    <Window.Resources>
+        <SolidColorBrush x:Key="MutedBrush" Color="#A8C2C5"/>
+        <SolidColorBrush x:Key="AccentBrush" Color="#57EAC3"/>
+
+        <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#E8F4F4"/>
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="#E8F4F4"/>
+            <Setter Property="Background" Value="#14333A"/>
+            <Setter Property="BorderBrush" Value="#2C5960"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="16,10"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ButtonBorder" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="7" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ButtonBorder" Property="Opacity" Value="0.8"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="ButtonBorder" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="#125A43"/>
+            <Setter Property="BorderBrush" Value="#54D98A"/>
+        </Style>
+        <Style x:Key="NavButton" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#C8DCDD"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="14,12"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="NavBorder" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="7" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Left"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="NavBorder" Property="Background" Value="#13383D"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="NavBorder" Property="Background" Value="#125A43"/>
+                                <Setter TargetName="NavBorder" Property="BorderBrush" Value="#57EAC3"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="DataGrid">
+            <Setter Property="Background" Value="#0D2429"/>
+            <Setter Property="Foreground" Value="#E8F4F4"/>
+            <Setter Property="BorderBrush" Value="#285058"/>
+            <Setter Property="RowBackground" Value="#0D2429"/>
+            <Setter Property="AlternatingRowBackground" Value="#112C31"/>
+            <Setter Property="HorizontalGridLinesBrush" Value="#23464B"/>
+            <Setter Property="GridLinesVisibility" Value="Horizontal"/>
+            <Setter Property="HeadersVisibility" Value="Column"/>
+            <Setter Property="CanUserAddRows" Value="False"/>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="AutoGenerateColumns" Value="False"/>
+        </Style>
+        <Style TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="#17353A"/>
+            <Setter Property="Foreground" Value="#E8F4F4"/>
+            <Setter Property="Padding" Value="8"/>
+            <Setter Property="BorderBrush" Value="#285058"/>
+            <Setter Property="BorderThickness" Value="0,0,1,1"/>
+        </Style>
+        <Style TargetType="DataGridCell">
+            <Setter Property="Padding" Value="6,4"/>
+            <Setter Property="BorderThickness" Value="0"/>
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Foreground" Value="#102A2D"/>
+            <Setter Property="Background" Value="#E8F4F4"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="64"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <Border Grid.Row="0" Background="#0A1B1F" BorderBrush="#25474B" BorderThickness="0,0,0,1">
+            <Grid Margin="18,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Background="#133B3B" BorderBrush="#37877A" BorderThickness="1" CornerRadius="8"
+                            Width="40" Height="40" Margin="0,0,12,0">
+                        <TextBlock Text="GP" FontSize="16" FontWeight="Bold" Foreground="{StaticResource AccentBrush}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="GameLoop Performance" FontSize="18" FontWeight="Bold"/>
+                        <TextBlock Text="GameLoop performans ve yedekleme merkezi" FontSize="11" Foreground="{StaticResource MutedBrush}"/>
+                    </StackPanel>
+                </StackPanel>
+                <Border Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Background="#102F2C" BorderBrush="#285F56" BorderThickness="1" CornerRadius="14" Padding="12,6">
+                    <TextBlock x:Name="GameLoopStatusText" Text="GameLoop durumu okunuyor..."
+                               Foreground="{StaticResource AccentBrush}"/>
+                </Border>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="UpdateButton" Content="Güncellemeyi denetle" Click="UpdateButton_Click" Margin="0,0,8,0"/>
+                    <Button x:Name="CleanTempButton" Content="Geçici dosyaları temizle" Click="CleanTempButton_Click" Margin="0,0,8,0"/>
+                    <Button Content="Sistem izleyici" Tag="1" Click="NavigateButton_Click"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="205"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border Background="#0D272C" BorderBrush="#25474B" BorderThickness="0,0,1,0">
+                <DockPanel Margin="12,18">
+                    <StackPanel DockPanel.Dock="Bottom">
+                        <TextBlock Text="GAMELOOP" Foreground="{StaticResource AccentBrush}" FontSize="11" FontWeight="Bold"/>
+                        <TextBlock x:Name="GameLoopVersionText" Text="Sürüm okunuyor..." Foreground="{StaticResource MutedBrush}" Margin="0,5,0,0"/>
+                    </StackPanel>
+                    <StackPanel>
+                        <TextBlock Text="KONTROL MERKEZİ" Foreground="{StaticResource MutedBrush}" FontSize="11"
+                                   FontWeight="SemiBold" Margin="12,0,0,14"/>
+                        <RadioButton x:Name="HomeNav" Content="⌂   Ana sayfa" Style="{StaticResource NavButton}"
+                                     GroupName="Navigation" Tag="0" IsChecked="True" Click="NavigateButton_Click"/>
+                        <RadioButton x:Name="PerformanceNav" Content="◈   Ekran ve performans" Style="{StaticResource NavButton}"
+                                     GroupName="Navigation" Tag="1" Click="NavigateButton_Click"/>
+                        <RadioButton x:Name="InventoryNav" Content="▤   Sistem denetimi" Style="{StaticResource NavButton}"
+                                     GroupName="Navigation" Tag="2" Click="NavigateButton_Click"/>
+                        <RadioButton x:Name="BackupNav" Content="▣   Ayar yedekleri" Style="{StaticResource NavButton}"
+                                     GroupName="Navigation" Tag="3" Click="NavigateButton_Click"/>
+                        <RadioButton x:Name="ControlsNav" Content="⌨   Klavye ve fare" Style="{StaticResource NavButton}"
+                                     GroupName="Navigation" Tag="4" Click="NavigateButton_Click"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <Grid Grid.Column="1" Margin="24,20,24,16">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TabControl x:Name="Pages" BorderThickness="0" Background="Transparent">
+                    <TabControl.Template>
+                        <ControlTemplate TargetType="TabControl">
+                            <ContentPresenter ContentSource="SelectedContent"/>
+                        </ControlTemplate>
+                    </TabControl.Template>
+                    <TabItem Header="Ana sayfa">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel>
+                                <TextBlock Text="Ana Sayfa" FontSize="28" FontWeight="Bold"/>
+                                <TextBlock Text="GameLoop ve PUBG Mobile Beta için kontrol merkezi"
+                                           Foreground="{StaticResource MutedBrush}" Margin="0,6,0,24"/>
+                                <TextBlock Text="GameLoop" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                                <Border Background="#102B2F" BorderBrush="#28545A" BorderThickness="1"
+                                        CornerRadius="9" Padding="20" MaxWidth="440" HorizontalAlignment="Left">
+                                    <StackPanel>
+                                        <Border Background="#15473F" CornerRadius="8" Width="72" Height="72" HorizontalAlignment="Left">
+                                            <TextBlock Text="▶" FontSize="25" Foreground="{StaticResource AccentBrush}"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <TextBlock Text="PUBG Mobile Beta" FontSize="18" FontWeight="Bold" Margin="0,16,0,5"/>
+                                        <TextBlock Text="GameLoop'u açtıktan sonra oyunu emülatör içinden başlat."
+                                                   Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="Sistem özeti" FontSize="16" FontWeight="SemiBold" Margin="0,26,0,12"/>
+                                <UniformGrid Columns="2" MaxWidth="700" HorizontalAlignment="Left">
+                                    <Border Background="#102B2F" CornerRadius="8" Padding="18" Margin="0,0,10,0">
+                                        <StackPanel>
+                                            <TextBlock Text="CPU kullanımı" Foreground="{StaticResource MutedBrush}"/>
+                                            <TextBlock x:Name="CpuUsageText" Text="Ölçülüyor..." FontSize="25" FontWeight="Bold" Margin="0,8,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="#102B2F" CornerRadius="8" Padding="18">
+                                        <StackPanel>
+                                            <TextBlock Text="Bellek kullanımı" Foreground="{StaticResource MutedBrush}"/>
+                                            <TextBlock x:Name="MemoryUsageText" Text="Ölçülüyor..." FontSize="23" FontWeight="Bold" Margin="0,8,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                </UniformGrid>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </TabItem>
+                    <TabItem Header="Performans">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel MaxWidth="900" HorizontalAlignment="Stretch">
+                                <TextBlock Text="Ekran ve Performans" FontSize="28" FontWeight="Bold"/>
+                                <TextBlock Text="Windows güç planını ve GameLoop için GPU tercihini seç."
+                                           Foreground="{StaticResource MutedBrush}" Margin="0,6,0,24"/>
+                                <Border Background="#102B2F" BorderBrush="#28545A" BorderThickness="1" CornerRadius="9" Padding="22">
+                                    <StackPanel>
+                                        <TextBlock x:Name="CurrentPowerPlanText" Text="Etkin güç planı: okunuyor..."
+                                                   Foreground="{StaticResource MutedBrush}" Margin="0,0,0,18"/>
+                                        <TextBlock Text="Windows güç planı" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                        <ComboBox x:Name="PowerPlanComboBox" DisplayMemberPath="Name" Margin="0,0,0,16"/>
+                                        <TextBlock Text="Windows GPU tercihi" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                        <ComboBox x:Name="GpuPreferenceComboBox" DisplayMemberPath="Name" Margin="0,0,0,16"/>
+                                        <TextBlock Text="GameLoop başlatıcısı" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                        <ComboBox x:Name="LaunchPathComboBox" Margin="0,0,0,18"/>
+                                        <Button x:Name="RestoreSettingsButton" Content="Değişiklikleri geri al"
+                                                Click="RestoreSettingsButton_Click" HorizontalAlignment="Left"/>
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="Başlatma, seçilen Windows ayarlarını uygular; uygulama kapanırken önceki değerler geri yüklenir. FPS ve sıcaklık ölçümü henüz desteklenmiyor."
+                                           Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,16,0,0"/>
+                                <Border Background="#102B2F" BorderBrush="#28545A" BorderThickness="1" CornerRadius="9" Padding="22" Margin="0,20,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="GameLoop işleme modu" FontSize="18" FontWeight="SemiBold"/>
+                                        <TextBlock Text="Vulkan Modu  •  OpenGL Modu  •  Oto" Foreground="{StaticResource AccentBrush}" Margin="0,12,0,8"/>
+                                        <TextBlock Text="GameLoop'ta Geliştirici Modu → İşleme Modu bölümünden istediğin seçeneği seç ve ayarları kaydet. Gerekirse GameLoop'u yeniden başlat."
+                                                   TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                        <TextBlock Text="Bu uygulama işleme modunu okuyamaz, değiştiremez veya seçilen modda başlamayı garanti edemez. Vulkan/OpenGL dosyalarını yalnızca resmi ekran kartı sürücüsünden yükle."
+                                                   Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Background="#102B2F" BorderBrush="#28545A" BorderThickness="1" CornerRadius="9" Padding="22" Margin="0,16,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="Oyun ekran ayarları" FontSize="18" FontWeight="SemiBold"/>
+                                        <TextBlock Text="Çözünürlük, FPS sınırı ve diğer oyun grafikleri GameLoop veya oyunun kendi ayarlarından yapılmalıdır; bu uygulama bunları değiştirmez."
+                                                   Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </TabItem>
+                    <TabItem Header="Sistem denetimi">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="Sistem denetimi" FontSize="28" FontWeight="Bold"/>
+                            <TextBlock x:Name="ScanSummary" Grid.Row="1" Foreground="{StaticResource MutedBrush}"
+                                       Margin="0,8,0,16" Text="Tarama bekleniyor."/>
+                            <DataGrid x:Name="InventoryGrid" Grid.Row="2" AlternationCount="2">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Kategori" Binding="{Binding Category}" Width="170"/>
+                                    <DataGridTextColumn Header="Kayıt / yol" Binding="{Binding Item}" Width="2*"/>
+                                    <DataGridTextColumn Header="Durum" Binding="{Binding Status}" Width="170"/>
+                                    <DataGridTextColumn Header="Ayrıntı" Binding="{Binding Details}" Width="2*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </TabItem>
+                    <TabItem Header="Ayar yedekleri">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="Ayar yedekleri" FontSize="28" FontWeight="Bold"/>
+                            <TextBlock Grid.Row="1" Text="Yalnızca GameLoop kullanıcı klasörlerindeki desteklenen ayar dosyaları yedeklenir; oyun dosyaları, kayıt defteri ve güvenlik duvarı kuralları kapsam dışındadır."
+                                       TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,16"/>
+                            <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,16">
+                                <Button x:Name="BackupButton" Content="Ayarları yedekle" Style="{StaticResource PrimaryButton}"
+                                        Click="BackupButton_Click" Margin="0,0,8,0"/>
+                                <Button x:Name="RestoreButton" Content="Seçileni geri yükle" Click="RestoreButton_Click" Margin="0,0,8,0"/>
+                                <Button x:Name="RefreshBackupsButton" Content="Yedekleri yenile" Click="RefreshBackupsButton_Click"/>
+                            </StackPanel>
+                            <DataGrid x:Name="BackupGrid" Grid.Row="3" SelectionMode="Single" SelectionUnit="FullRow">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Oluşturulma" Binding="{Binding CreatedAt, StringFormat={}{0:yyyy-MM-dd HH:mm:ss}}" Width="190"/>
+                                    <DataGridTextColumn Header="GameLoop sürümü" Binding="{Binding GameLoopVersion}" Width="170"/>
+                                    <DataGridTextColumn Header="Dosya sayısı" Binding="{Binding FileCount}" Width="110"/>
+                                    <DataGridTextColumn Header="Yedek konumu" Binding="{Binding Directory}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </TabItem>
+                    <TabItem Header="Klavye ve fare">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel MaxWidth="900" HorizontalAlignment="Stretch">
+                                <TextBlock Text="Klavye ve fare" FontSize="28" FontWeight="Bold"/>
+                                <TextBlock Text="Tuş eşleme, çözünürlüğe bağlı düzen ve WASD hızı GameLoop'un kendi denetim ayarlarından düzenlenmelidir."
+                                           Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                                <TextBlock Text="Bu uygulama mevcut eşlemeleri okuyamaz veya değiştiremez."
+                                           Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </TabItem>
+                </TabControl>
+
+                <Border Grid.Row="1" Background="#102B2F" BorderBrush="#28545A" BorderThickness="1"
+                        CornerRadius="9" Padding="10" Margin="0,20,0,0">
+                    <StackPanel>
+                        <UniformGrid Columns="3">
+                            <Button x:Name="ScanButton" Content="Sistemi analiz et" Click="ScanButton_Click" Margin="0,0,8,0"/>
+                            <Button Content="Performans ayarları" Tag="1" Click="NavigateButton_Click" Margin="0,0,8,0"/>
+                            <Button x:Name="LaunchGameButton" Content="Ayarlarla GameLoop'u başlat"
+                                    Style="{StaticResource PrimaryButton}" Click="LaunchGameButton_Click"/>
+                        </UniformGrid>
+                        <TextBlock x:Name="StatusText" Text="Hazır." Foreground="{StaticResource MutedBrush}"
+                                   Margin="4,8,4,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

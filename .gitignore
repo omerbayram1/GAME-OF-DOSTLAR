@@ -1,5 +1,3 @@
-bin/
-obj/
-publish/
+**/bin/
+**/obj/
 .vs/
-*.user
