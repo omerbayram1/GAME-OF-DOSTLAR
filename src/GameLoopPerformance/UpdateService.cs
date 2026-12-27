@@ -12,7 +12,7 @@ public sealed record AvailableUpdate(Version Version, Uri AssetApiUri, string Sh
 
 public sealed class UpdateService
 {
-    private const long MaximumArchiveSize = 200L * 1024 * 1024;
+    private const long MaximumArchiveSize = 500L * 1024 * 1024;
     private const string ReleaseApi = "https://api.github.com/repos/omerbayram1/GAME-OF-DOSTLAR/releases";
 
     public async Task<AvailableUpdate?> CheckAsync(CancellationToken cancellationToken = default)
@@ -84,7 +84,7 @@ public sealed class UpdateService
         var folder = Path.Combine(Path.GetTempPath(), $"GameLoopPerformance-update-{Guid.NewGuid():N}");
         Directory.CreateDirectory(folder);
         var archivePath = Path.Combine(folder, "update.zip");
-        var executablePath = Path.Combine(folder, "GameLoopPerformance.exe");
+        var packageDirectory = Path.Combine(folder, "package");
         try
         {
             using var client = CreateClient();
@@ -103,8 +103,8 @@ public sealed class UpdateService
                 await SaveArchiveAsync(initial, archivePath, cancellationToken);
             }
 
-            await UpdateArchive.ExtractVerifiedAsync(archivePath, update.Sha256, executablePath, cancellationToken);
-            return executablePath;
+            await UpdateArchive.ExtractVerifiedAsync(archivePath, update.Sha256, packageDirectory, cancellationToken);
+            return packageDirectory;
         }
         catch
         {
@@ -113,24 +113,22 @@ public sealed class UpdateService
         }
     }
 
-    public static void StartWorker(string downloadedExecutable)
+    public static void StartWorker(string downloadedPackageDirectory)
     {
         var target = Environment.ProcessPath ?? throw new InvalidOperationException("Çalışan uygulamanın yolu bulunamadı.");
-        if (!string.Equals(Path.GetFileName(target), "GameLoopPerformance.exe", StringComparison.OrdinalIgnoreCase) ||
-            File.Exists(Path.ChangeExtension(target, ".dll")))
+        var downloadedExecutable = Path.Combine(downloadedPackageDirectory, "GameLoopPerformance.exe");
+        if (!File.Exists(downloadedExecutable))
         {
-            throw new InvalidOperationException("Otomatik güncelleme yalnızca yayımlanmış tek dosyalık Windows sürümünde kullanılabilir.");
+            throw new InvalidOperationException("Güncelleme paketi içinde GameLoopPerformance.exe bulunamadı.");
         }
 
-        var worker = Path.Combine(Path.GetDirectoryName(downloadedExecutable)!, "update-worker.exe");
-        File.Copy(target, worker, overwrite: false);
         using var current = Process.GetCurrentProcess();
-        var startInfo = new ProcessStartInfo(worker) { UseShellExecute = false };
+        var startInfo = new ProcessStartInfo(downloadedExecutable) { UseShellExecute = false };
         startInfo.ArgumentList.Add("--update-worker");
         startInfo.ArgumentList.Add(current.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
         startInfo.ArgumentList.Add(current.StartTime.ToUniversalTime().Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
         startInfo.ArgumentList.Add(target);
-        startInfo.ArgumentList.Add(downloadedExecutable);
+        startInfo.ArgumentList.Add(downloadedPackageDirectory);
         using var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException("Güncelleme yardımcısı başlatılamadı.");
     }
@@ -144,11 +142,11 @@ public sealed class UpdateService
             throw new InvalidDataException("Güncelleme yardımcısı parametreleri geçersiz.");
         }
 
-        var target = Path.GetFullPath(args[3]);
-        var downloaded = Path.GetFullPath(args[4]);
-        if (!string.Equals(Path.GetFileName(target), "GameLoopPerformance.exe", StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(Path.GetFileName(downloaded), "GameLoopPerformance.exe", StringComparison.OrdinalIgnoreCase) ||
-            !File.Exists(downloaded))
+        var targetExecutable = Path.GetFullPath(args[3]);
+        var downloadedDirectory = Path.GetFullPath(args[4]);
+        var downloadedExecutable = Path.Combine(downloadedDirectory, "GameLoopPerformance.exe");
+        if (!string.Equals(Path.GetFileName(targetExecutable), "GameLoopPerformance.exe", StringComparison.OrdinalIgnoreCase) ||
+            !File.Exists(downloadedExecutable))
         {
             throw new InvalidDataException("Güncelleme dosya yolları geçersiz.");
         }
@@ -171,32 +169,59 @@ public sealed class UpdateService
             throw new TimeoutException("Uygulama kapanmadığı için güncelleme uygulanmadı.");
         }
 
-        var temporaryTarget = $"{target}.{Guid.NewGuid():N}.new";
-        var backup = $"{target}.{Guid.NewGuid():N}.previous";
+        var targetDirectory = Path.GetDirectoryName(targetExecutable)
+            ?? throw new InvalidOperationException("Hedef uygulama klasörü bulunamadı.");
+        var backupDirectory = Path.Combine(downloadedDirectory, "previous");
+        Directory.CreateDirectory(backupDirectory);
         try
         {
-            File.Copy(downloaded, temporaryTarget, overwrite: false);
-            File.Replace(temporaryTarget, target, backup);
+            var replaced = new List<string>();
+            foreach (var downloadedFile in Directory.EnumerateFiles(downloadedDirectory, "*", SearchOption.AllDirectories))
+            {
+                if (downloadedFile.StartsWith(backupDirectory, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var relative = Path.GetRelativePath(downloadedDirectory, downloadedFile);
+                var targetFile = Path.Combine(targetDirectory, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(targetFile)!);
+                if (File.Exists(targetFile))
+                {
+                    var backupFile = Path.Combine(backupDirectory, relative);
+                    Directory.CreateDirectory(Path.GetDirectoryName(backupFile)!);
+                    File.Copy(targetFile, backupFile, overwrite: false);
+                }
+
+                File.Copy(downloadedFile, targetFile, overwrite: true);
+                replaced.Add(relative);
+            }
+
             try
             {
-                using var restarted = Process.Start(new ProcessStartInfo(target)
+                using var restarted = Process.Start(new ProcessStartInfo(targetExecutable)
                 {
                     UseShellExecute = true,
-                    WorkingDirectory = Path.GetDirectoryName(target)!
+                    WorkingDirectory = targetDirectory
                 }) ?? throw new InvalidOperationException("Güncellenmiş uygulama başlatılamadı.");
             }
             catch
             {
-                File.Replace(backup, target, null);
+                foreach (var relative in replaced)
+                {
+                    var targetFile = Path.Combine(targetDirectory, relative);
+                    var backupFile = Path.Combine(backupDirectory, relative);
+                    if (File.Exists(backupFile))
+                    {
+                        File.Copy(backupFile, targetFile, overwrite: true);
+                    }
+                }
                 throw;
             }
         }
         finally
         {
-            if (File.Exists(temporaryTarget))
-            {
-                File.Delete(temporaryTarget);
-            }
+            // Downloaded package cleanup is handled by the OS temporary-directory lifetime.
         }
     }
 

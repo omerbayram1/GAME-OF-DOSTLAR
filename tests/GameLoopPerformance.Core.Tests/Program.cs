@@ -115,18 +115,26 @@ try
     Assert(File.Exists(outsideFile), "Rejected cleanup paths must remain untouched.");
 
     var updateArchive = Path.Combine(temporaryRoot, "update.zip");
-    var extractedUpdate = Path.Combine(temporaryRoot, "update.exe");
+    var extractedUpdateDirectory = Path.Combine(temporaryRoot, "update-package");
     using (var zip = System.IO.Compression.ZipFile.Open(updateArchive, System.IO.Compression.ZipArchiveMode.Create))
     using (var writer = new StreamWriter(zip.CreateEntry("GameLoopPerformance.exe").Open()))
     {
         await writer.WriteAsync("application");
     }
+    using (var zip = System.IO.Compression.ZipFile.Open(updateArchive, System.IO.Compression.ZipArchiveMode.Update))
+    using (var writer = new StreamWriter(zip.CreateEntry("GameLoopPerformance.Core.dll").Open()))
+    {
+        await writer.WriteAsync("core");
+    }
 
     var archiveHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(updateArchive)));
-    await UpdateArchive.ExtractVerifiedAsync(updateArchive, archiveHash, extractedUpdate);
-    Assert(await File.ReadAllTextAsync(extractedUpdate) == "application", "Verified update archive must extract its application.");
+    await UpdateArchive.ExtractVerifiedAsync(updateArchive, archiveHash, extractedUpdateDirectory);
+    Assert(await File.ReadAllTextAsync(Path.Combine(extractedUpdateDirectory, "GameLoopPerformance.exe")) == "application",
+        "Verified update archive must extract its application.");
+    Assert(await File.ReadAllTextAsync(Path.Combine(extractedUpdateDirectory, "GameLoopPerformance.Core.dll")) == "core",
+        "Verified update archives must preserve publish-folder dependencies.");
     await AssertThrowsAsync<InvalidDataException>(
-        () => UpdateArchive.ExtractVerifiedAsync(updateArchive, new string('0', 64), Path.Combine(temporaryRoot, "tampered.exe")),
+        () => UpdateArchive.ExtractVerifiedAsync(updateArchive, new string('0', 64), Path.Combine(temporaryRoot, "tampered-package")),
         "Update archives with an incorrect checksum must be rejected.");
 
     var unsafeArchive = Path.Combine(temporaryRoot, "unsafe.zip");
