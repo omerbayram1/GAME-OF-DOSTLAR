@@ -339,7 +339,11 @@
                                                   Content="Başlatma sonrası OpenGL / Vulkan işlemlerini yüksek öncelikte izle"/>
                                         <TextBlock Text="Yalnızca GameLoop klasöründeki ilgili DLL'i gerçekten yükleyen işlemler etkilenir. Yüksek öncelik diğer uygulamaları yavaşlatabilir."
                                                    Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
-                                        <Button x:Name="StartPriorityButton" Content="Çalışan işlemleri izlemeye başla"
+                                        <TextBlock Text="GameLoop mantıksal işlemci sayısı" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                        <ComboBox x:Name="ProcessorCountComboBox" DisplayMemberPath="Name" Margin="0,0,0,6"/>
+                                        <TextBlock Text="Windows varsayılanı değişiklik yapmaz. Seçim GameLoop başlatma profiline kaydedilir; uygun işlemler izlenir ve önceki işlemci ataması uygulama kapanırken geri yüklenir."
+                                                   Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                                        <Button x:Name="StartPriorityButton" Content="Seçilen işlem ayarlarını izlemeye başla"
                                                 Click="StartPriorityButton_Click" HorizontalAlignment="Left" Margin="0,0,0,8"/>
                                         <TextBlock x:Name="PriorityStatusText" Text="İşlem önceliği izlenmiyor." TextWrapping="Wrap"
                                                    Foreground="{StaticResource MutedBrush}" Margin="0,0,0,14"/>
