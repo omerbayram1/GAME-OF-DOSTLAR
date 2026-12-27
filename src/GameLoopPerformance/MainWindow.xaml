@@ -333,6 +333,8 @@
                                                    Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
                                         <Button x:Name="InstallGlSuiteButton" Content="GLSuite bileşenlerini kur"
                                                 Click="InstallGlSuiteButton_Click" HorizontalAlignment="Left" Margin="0,0,0,16"/>
+                                        <Button x:Name="LaunchGlSuiteButton" Content="GL Performance Suite'i başlat"
+                                                Click="LaunchGlSuiteButton_Click" HorizontalAlignment="Left" Margin="0,0,0,16"/>
                                         <TextBlock Text="GameLoop başlatıcısı" FontWeight="SemiBold" Margin="0,0,0,6"/>
                                         <ComboBox x:Name="LaunchPathComboBox" Margin="0,0,0,18"/>
                                         <CheckBox x:Name="HighPriorityCheckBox" IsChecked="True" Foreground="#FFF1EB" Margin="0,0,0,8"

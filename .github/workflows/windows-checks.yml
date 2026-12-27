@@ -35,6 +35,11 @@ jobs:
           $required = @(
             "GameLoopPerformance.exe",
             "Setup-GLSuite.ps1",
+            "GLSuiteUpload/GLPerfomanceSuite.exe",
+            "GLSuiteUpload/GLPerfomanceSuite.deps.json",
+            "GLSuiteUpload/GLPerfomanceSuite.runtimeconfig.json",
+            "GLSuiteUpload/PresentMon.exe",
+            "GLSuiteUpload/PawnIO_setup.exe",
             "GLSuite/GLPerfomanceSuite.Guard.exe",
             "GLSuite/GLPerfomanceSuite.FrameGen.exe",
             "GLSuite/GLPerfomanceSuite.Core.dll",
@@ -44,4 +49,26 @@ jobs:
             if (-not (Test-Path -LiteralPath (Join-Path "publish" $file) -PathType Leaf)) {
               throw "Missing publish file: $file"
             }
+          }
+
+          $uploadedFiles = @()
+          foreach ($pattern in @("*.dll", "*.exe", "*.json", "*.integrity", "*.txt", "*.zip")) {
+            $uploadedFiles += Get-ChildItem -File -Path . -Filter $pattern
+          }
+          foreach ($file in $uploadedFiles) {
+            $publishedPath = Join-Path "publish/GLSuiteUpload" $file.Name
+            if (-not (Test-Path -LiteralPath $publishedPath -PathType Leaf)) {
+              throw "Uploaded asset missing from publish: $($file.Name)"
+            }
+
+            $sourceHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+            $publishedHash = (Get-FileHash -LiteralPath $publishedPath -Algorithm SHA256).Hash
+            if ($sourceHash -ne $publishedHash) {
+              throw "Uploaded asset changed during publish: $($file.Name)"
+            }
+          }
+
+          & pwsh -NoProfile -File "publish/Setup-GLSuite.ps1" -ValidateOnly
+          if ($LASTEXITCODE -ne 0) {
+            throw "GLSuite dependency preflight failed."
           }
