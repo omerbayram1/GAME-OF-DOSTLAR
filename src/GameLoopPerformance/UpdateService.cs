@@ -173,9 +173,9 @@ public sealed class UpdateService
             ?? throw new InvalidOperationException("Hedef uygulama klasörü bulunamadı.");
         var backupDirectory = Path.Combine(downloadedDirectory, "previous");
         Directory.CreateDirectory(backupDirectory);
+        var replaced = new List<string>();
         try
         {
-            var replaced = new List<string>();
             foreach (var downloadedFile in Directory.EnumerateFiles(downloadedDirectory, "*", SearchOption.AllDirectories))
             {
                 if (downloadedFile.StartsWith(backupDirectory, StringComparison.OrdinalIgnoreCase))
@@ -193,35 +193,32 @@ public sealed class UpdateService
                     File.Copy(targetFile, backupFile, overwrite: false);
                 }
 
-                File.Copy(downloadedFile, targetFile, overwrite: true);
                 replaced.Add(relative);
+                File.Copy(downloadedFile, targetFile, overwrite: true);
             }
 
-            try
+            using var restarted = Process.Start(new ProcessStartInfo(targetExecutable)
             {
-                using var restarted = Process.Start(new ProcessStartInfo(targetExecutable)
-                {
-                    UseShellExecute = true,
-                    WorkingDirectory = targetDirectory
-                }) ?? throw new InvalidOperationException("Güncellenmiş uygulama başlatılamadı.");
-            }
-            catch
-            {
-                foreach (var relative in replaced)
-                {
-                    var targetFile = Path.Combine(targetDirectory, relative);
-                    var backupFile = Path.Combine(backupDirectory, relative);
-                    if (File.Exists(backupFile))
-                    {
-                        File.Copy(backupFile, targetFile, overwrite: true);
-                    }
-                }
-                throw;
-            }
+                UseShellExecute = true,
+                WorkingDirectory = targetDirectory
+            }) ?? throw new InvalidOperationException("Güncellenmiş uygulama başlatılamadı.");
         }
-        finally
+        catch
         {
-            // Downloaded package cleanup is handled by the OS temporary-directory lifetime.
+            foreach (var relative in replaced.AsEnumerable().Reverse())
+            {
+                var targetFile = Path.Combine(targetDirectory, relative);
+                var backupFile = Path.Combine(backupDirectory, relative);
+                if (File.Exists(backupFile))
+                {
+                    File.Copy(backupFile, targetFile, overwrite: true);
+                }
+                else if (File.Exists(targetFile))
+                {
+                    File.Delete(targetFile);
+                }
+            }
+            throw;
         }
     }
 

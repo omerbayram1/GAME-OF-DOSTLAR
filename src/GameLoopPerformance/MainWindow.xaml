@@ -327,6 +327,12 @@
                                         <TextBlock x:Name="NvidiaProfileStatusText"
                                                    Text="Yalnızca mevcut GameLoop.exe, GameLoopVm.exe ve GLABoxHeadless.exe NVIDIA profilleri değiştirilir; yedeklenir ve kapatınca geri alınır."
                                                    Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                                        <TextBlock Text="GLSuite OpenGL/FrameGen bileşenleri"
+                                                   FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                        <TextBlock Text="Kurulum, GLSuite'i Program Files altındaki gerekli konuma ve .NET runtime bağımlılıklarıyla kopyalar; yönetici izni ister."
+                                                   Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                        <Button x:Name="InstallGlSuiteButton" Content="GLSuite bileşenlerini kur"
+                                                Click="InstallGlSuiteButton_Click" HorizontalAlignment="Left" Margin="0,0,0,16"/>
                                         <TextBlock Text="GameLoop başlatıcısı" FontWeight="SemiBold" Margin="0,0,0,6"/>
                                         <ComboBox x:Name="LaunchPathComboBox" Margin="0,0,0,18"/>
                                         <CheckBox x:Name="HighPriorityCheckBox" IsChecked="True" Foreground="#FFF1EB" Margin="0,0,0,8"
@@ -464,7 +470,7 @@
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel MaxWidth="900" HorizontalAlignment="Stretch">
                                 <TextBlock Text="Ekran ve Ses Kaydı" FontSize="28" FontWeight="Bold"/>
-                                <TextBlock Text="Seçili pencereyi veya monitörü MJPEG AVI olarak kaydet; sistem sesini ve mikrofonu karıştır."
+                                <TextBlock Text="Seçili monitör veya pencerenin ekrandaki alanı MJPEG AVI olarak kaydedilir. Pencerenin üzerindeki diğer pencereler de görüntülenir; sistem sesi ve mikrofon da kayda alınabilir."
                                            Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,6,0,20"/>
                                 <Border Background="#381515" BorderBrush="#79372C" BorderThickness="1" CornerRadius="9" Padding="22">
                                     <StackPanel>
@@ -490,13 +496,13 @@
                                                 <ColumnDefinition Width="*"/>
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Margin="0,0,8,0">
-                                                <TextBlock Text="Sistem sesi algılama seviyesi" FontWeight="SemiBold"/>
+                                                <TextBlock Text="Sistem sesi seviyesi (başlatmadan önce)" FontWeight="SemiBold"/>
                                                 <Slider x:Name="SystemAudioLevelSlider" Minimum="0" Maximum="200" Value="100"
                                                         TickFrequency="10" IsSnapToTickEnabled="True" Margin="0,6,0,2"/>
                                                 <TextBlock x:Name="SystemAudioLevelText" Text="100%" Foreground="{StaticResource MutedBrush}"/>
                                             </StackPanel>
                                             <StackPanel Grid.Column="1" Margin="8,0,0,0">
-                                                <TextBlock Text="Mikrofon algılama seviyesi" FontWeight="SemiBold"/>
+                                                <TextBlock Text="Mikrofon seviyesi (başlatmadan önce)" FontWeight="SemiBold"/>
                                                 <Slider x:Name="MicrophoneLevelSlider" Minimum="0" Maximum="200" Value="100"
                                                         TickFrequency="10" IsSnapToTickEnabled="True" Margin="0,6,0,2"/>
                                                 <TextBlock x:Name="MicrophoneLevelText" Text="100%" Foreground="{StaticResource MutedBrush}"/>

@@ -1382,6 +1382,39 @@ public partial class MainWindow : Window
         }
     }
 
+    private void InstallGlSuiteButton_Click(object sender, RoutedEventArgs e)
+    {
+        var setupPath = Path.Combine(AppContext.BaseDirectory, "Setup-GLSuite.ps1");
+        if (!File.Exists(setupPath))
+        {
+            ShowError(
+                "GLSuite kurulum dosyası bulunamadı.",
+                new FileNotFoundException("Setup-GLSuite.ps1 yayın klasöründe yok.", setupPath));
+            return;
+        }
+
+        try
+        {
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                Arguments = $"-NoProfile -ExecutionPolicy Bypass -File \"{setupPath}\"",
+                UseShellExecute = true,
+                Verb = "runas"
+            };
+            Process.Start(startInfo)?.Dispose();
+            StatusText.Text = "GLSuite kurulumu yönetici izniyle başlatıldı; tamamlanma durumu kurulum penceresinde gösterilir.";
+        }
+        catch (System.ComponentModel.Win32Exception exception) when (exception.NativeErrorCode == 1223)
+        {
+            StatusText.Text = "GLSuite kurulumu için yönetici izni iptal edildi.";
+        }
+        catch (Exception exception)
+        {
+            ShowError("GLSuite kurulumu başlatılamadı.", exception);
+        }
+    }
+
     private void StartRecordingButton_Click(object sender, RoutedEventArgs e)
     {
         if (RecordingTargetComboBox.SelectedItem is not RecordingTarget target ||
@@ -1414,6 +1447,8 @@ public partial class MainWindow : Window
             RecordingTargetComboBox.IsEnabled = false;
             RecordingQualityComboBox.IsEnabled = false;
             RecordingAudioComboBox.IsEnabled = false;
+            SystemAudioLevelSlider.IsEnabled = false;
+            MicrophoneLevelSlider.IsEnabled = false;
             RefreshRecordingTargetsButton.IsEnabled = false;
             RecordingStatusText.Text = $"Kayıt başladı · {target.Name} · {quality.Name}";
             StatusText.Text = $"Ekran kaydı başladı: {outputPath}";
@@ -1430,15 +1465,8 @@ public partial class MainWindow : Window
         {
             StopRecordingButton.IsEnabled = false;
             RecordingStatusText.Text = "Kayıt dosyası tamamlanıyor...";
-            await _screenRecordingService.StopAsync();
-            var outputPath = Directory.Exists(_recordingFolder)
-                ? Directory.EnumerateFiles(_recordingFolder, "GameLoopPerformance-*.avi")
-                    .OrderByDescending(File.GetLastWriteTimeUtc)
-                    .FirstOrDefault()
-                : null;
-            RecordingStatusText.Text = outputPath is null
-                ? "Kayıt tamamlandı."
-                : $"Kayıt tamamlandı: {outputPath}";
+            var outputPath = await _screenRecordingService.StopAsync();
+            RecordingStatusText.Text = $"Kayıt tamamlandı: {outputPath}";
             StatusText.Text = RecordingStatusText.Text;
         }
         catch (Exception exception)
@@ -1452,6 +1480,8 @@ public partial class MainWindow : Window
             RecordingTargetComboBox.IsEnabled = true;
             RecordingQualityComboBox.IsEnabled = true;
             RecordingAudioComboBox.IsEnabled = true;
+            SystemAudioLevelSlider.IsEnabled = true;
+            MicrophoneLevelSlider.IsEnabled = true;
             RefreshRecordingTargetsButton.IsEnabled = true;
         }
     }

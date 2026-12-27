@@ -43,6 +43,7 @@ public sealed class ScreenRecordingService : IDisposable
     private Task? _captureTask;
     private WasapiLoopbackCapture? _loopbackCapture;
     private WasapiCapture? _microphoneCapture;
+    private string? _outputPath;
     private bool _disposed;
 
     public bool IsRecording { get; private set; }
@@ -134,9 +135,20 @@ public sealed class ScreenRecordingService : IDisposable
         }
 
         _captureCancellation = new CancellationTokenSource();
-        StartAudio(options);
-        _captureTask = Task.Run(() => CaptureAsync(options, _captureCancellation.Token));
-        IsRecording = true;
+        try
+        {
+            StartAudio(options);
+            _outputPath = options.OutputPath;
+            _captureTask = Task.Run(() => CaptureAsync(options, _captureCancellation.Token));
+            IsRecording = true;
+        }
+        catch
+        {
+            StopAudio();
+            _captureCancellation.Dispose();
+            _captureCancellation = null;
+            throw;
+        }
     }
 
     public async Task<string> StopAsync()
@@ -147,22 +159,29 @@ public sealed class ScreenRecordingService : IDisposable
         }
 
         IsRecording = false;
-        _captureCancellation?.Cancel();
-        StopAudio();
-        if (_captureTask is not null)
+        try
         {
-            await _captureTask;
-        }
+            _captureCancellation?.Cancel();
+            StopAudio();
+            if (_captureTask is not null)
+            {
+                await _captureTask;
+            }
 
-        if (_audioErrors.TryDequeue(out var error))
+            if (_audioErrors.TryDequeue(out var error))
+            {
+                throw new InvalidOperationException("Ses kaydı sırasında hata oluştu.", error);
+            }
+
+            return _outputPath ?? throw new InvalidOperationException("Kayıt dosyasının yolu bulunamadı.");
+        }
+        finally
         {
-            throw error;
+            _captureTask = null;
+            _captureCancellation?.Dispose();
+            _captureCancellation = null;
+            _outputPath = null;
         }
-
-        _captureTask = null;
-        _captureCancellation?.Dispose();
-        _captureCancellation = null;
-        return "";
     }
 
     public void Dispose()
@@ -185,12 +204,21 @@ public sealed class ScreenRecordingService : IDisposable
     private void StartAudio(RecordingOptions options)
     {
         _mixer.Reset();
+        _audioErrors.Clear();
 
         if (options.RecordSystemAudio)
         {
             try
             {
                 _loopbackCapture = new WasapiLoopbackCapture();
+                _loopbackCapture.RecordingStopped += (_, eventArgs) =>
+                {
+                    if (eventArgs.Exception is not null)
+                    {
+                        _audioErrors.Enqueue(eventArgs.Exception);
+                    }
+                };
+                var loopbackFormat = _loopbackCapture.WaveFormat;
                 _loopbackCapture.DataAvailable += (_, eventArgs) =>
                 {
                     try
@@ -198,7 +226,7 @@ public sealed class ScreenRecordingService : IDisposable
                         var samples = ConvertToStereo48K(
                             eventArgs.Buffer,
                             eventArgs.BytesRecorded,
-                            _loopbackCapture!.WaveFormat,
+                            loopbackFormat,
                             options.SystemAudioLevel);
                         _mixer.AddSystem(samples);
                     }
@@ -223,6 +251,14 @@ public sealed class ScreenRecordingService : IDisposable
             {
                 _microphoneCapture = new WasapiCapture();
                 _microphoneCapture.ShareMode = AudioClientShareMode.Shared;
+                _microphoneCapture.RecordingStopped += (_, eventArgs) =>
+                {
+                    if (eventArgs.Exception is not null)
+                    {
+                        _audioErrors.Enqueue(eventArgs.Exception);
+                    }
+                };
+                var microphoneFormat = _microphoneCapture.WaveFormat;
                 _microphoneCapture.DataAvailable += (_, eventArgs) =>
                 {
                     try
@@ -230,7 +266,7 @@ public sealed class ScreenRecordingService : IDisposable
                         var samples = ConvertToStereo48K(
                             eventArgs.Buffer,
                             eventArgs.BytesRecorded,
-                            _microphoneCapture!.WaveFormat,
+                            microphoneFormat,
                             options.MicrophoneLevel);
                         _mixer.AddMicrophone(samples);
                     }
@@ -289,7 +325,10 @@ public sealed class ScreenRecordingService : IDisposable
             throw new InvalidOperationException("Kayıt çözünürlüğü geçersiz.");
         }
 
-        using var writer = new AviWriter(options.OutputPath);
+        using var writer = new AviWriter(options.OutputPath)
+        {
+            FramesPerSecond = options.Quality.FramesPerSecond
+        };
         IAviVideoStream videoStream = writer.AddMJpegWpfVideoStream(
             targetWidth,
             targetHeight,
@@ -297,11 +336,10 @@ public sealed class ScreenRecordingService : IDisposable
         IAviAudioStream? audioStream = null;
         if (options.RecordSystemAudio || options.RecordMicrophone)
         {
-            audioStream = writer.AddAudioStream(48000, 16, 2);
+            audioStream = writer.AddAudioStream(2, 48000, 16);
         }
 
         var frameInterval = TimeSpan.FromMilliseconds(1000d / options.Quality.FramesPerSecond);
-        var nextFrame = Stopwatch.GetTimestamp();
         var audioFramesPerChunk = 48000 / options.Quality.FramesPerSecond;
         using var sourceBitmap = new Bitmap(
             options.Target.Width,
@@ -359,6 +397,9 @@ public sealed class ScreenRecordingService : IDisposable
                 }
             }
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
         finally
         {
             writer.Close();
@@ -415,8 +456,20 @@ public sealed class ScreenRecordingService : IDisposable
             return [];
         }
 
-        var blockAlign = Math.Max(format.BlockAlign, 1);
+        format = format.AsStandardWaveFormat();
+        if (format.Channels < 1 || format.SampleRate <= 0 ||
+            !((format.Encoding == WaveFormatEncoding.IeeeFloat && format.BitsPerSample == 32) ||
+              (format.Encoding == WaveFormatEncoding.Pcm && format.BitsPerSample is 16 or 32)))
+        {
+            throw new NotSupportedException($"Desteklenmeyen ses biçimi: {format}");
+        }
+
+        var blockAlign = format.BlockAlign;
         var frames = bytesRecorded / blockAlign;
+        if (frames == 0)
+        {
+            return [];
+        }
         var output = new float[frames * 2];
         for (var frame = 0; frame < frames; frame++)
         {
@@ -475,6 +528,7 @@ public sealed class ScreenRecordingService : IDisposable
 
     private sealed class RecordingMixer
     {
+        private const int MaximumBufferedSamples = 48000 * 2 * 5;
         private readonly object _lock = new();
         private readonly List<float> _system = new();
         private readonly List<float> _microphone = new();
@@ -493,6 +547,10 @@ public sealed class ScreenRecordingService : IDisposable
             lock (_lock)
             {
                 _system.AddRange(samples);
+                if (_system.Count > MaximumBufferedSamples)
+                {
+                    _system.RemoveRange(0, _system.Count - MaximumBufferedSamples);
+                }
             }
         }
 
@@ -501,6 +559,10 @@ public sealed class ScreenRecordingService : IDisposable
             lock (_lock)
             {
                 _microphone.AddRange(samples);
+                if (_microphone.Count > MaximumBufferedSamples)
+                {
+                    _microphone.RemoveRange(0, _microphone.Count - MaximumBufferedSamples);
+                }
             }
         }
 
