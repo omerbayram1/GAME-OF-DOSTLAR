@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private readonly GameFileScanService _gameFileScanService = new();
     private readonly LaunchProfileStore _launchProfileStore = LaunchProfileStore.CreateDefault();
     private readonly PerformanceHistoryStore _performanceHistoryStore = PerformanceHistoryStore.CreateDefault();
+    private readonly ScreenRecordingService _screenRecordingService = new();
     private readonly DispatcherTimer _metricsTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _priorityTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly string _gameShortcutStatePath = Path.Combine(
@@ -42,6 +43,9 @@ public partial class MainWindow : Window
     private int _statusTicks;
     private CancellationTokenSource? _gameFileScanCancellation;
     private GameFileScanReport? _gameFileScanReport;
+    private string _recordingFolder = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),
+        "GameLoopPerformance");
 
     public MainWindow()
     {
@@ -56,6 +60,14 @@ public partial class MainWindow : Window
         NvidiaVSyncComboBox.SelectedItem = NvidiaProfileService.VSyncOptions[0];
         GpuPreferenceComboBox.SelectedItem =
             GpuPreferenceOption.Available.First(static option => option.Value == 2);
+        RecordingQualityComboBox.ItemsSource = ScreenRecordingService.Qualities;
+        RecordingQualityComboBox.SelectedItem = ScreenRecordingService.Qualities[1];
+        RefreshRecordingTargets();
+        RecordingFolderTextBox.Text = _recordingFolder;
+        SystemAudioLevelSlider.ValueChanged += (_, _) =>
+            SystemAudioLevelText.Text = $"{SystemAudioLevelSlider.Value:0}%";
+        MicrophoneLevelSlider.ValueChanged += (_, _) =>
+            MicrophoneLevelText.Text = $"{MicrophoneLevelSlider.Value:0}%";
         LoadGameShortcut();
         LoadEmulatorResolution();
         LoadLaunchProfiles();
@@ -70,6 +82,7 @@ public partial class MainWindow : Window
         {
             _metricsTimer.Stop();
             _gameFileScanCancellation?.Cancel();
+            _screenRecordingService.Dispose();
         };
         Closing += Window_Closing;
     }
@@ -110,6 +123,9 @@ public partial class MainWindow : Window
                 break;
             case 5:
                 FileScanNav.IsChecked = true;
+                break;
+            case 6:
+                RecordingNav.IsChecked = true;
                 break;
         }
     }
@@ -808,6 +824,32 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (_screenRecordingService.IsRecording)
+        {
+            e.Cancel = true;
+            if (_closeRestoreInProgress)
+            {
+                return;
+            }
+
+            _closeRestoreInProgress = true;
+            SetBusy(true, "Ekran kaydı durduruluyor...");
+            try
+            {
+                await StopRecordingForCloseAsync();
+                _closeRestoreInProgress = false;
+                SetBusy(false);
+                Close();
+            }
+            catch (Exception exception)
+            {
+                _closeRestoreInProgress = false;
+                SetBusy(false);
+                ShowError("Ekran kaydı durdurulamadı; uygulama açık bırakıldı.", exception);
+            }
+            return;
+        }
+
         if (!HasPendingSettings && !_priorityMonitoring && _priorityTask is null)
         {
             return;
@@ -1281,6 +1323,145 @@ public partial class MainWindow : Window
                 $"{FormatBytes(point.MemoryUsedBytes)} / {FormatBytes(point.MemoryTotalBytes)}"))
             .Reverse()
             .ToList();
+    }
+
+    private void RefreshRecordingTargets()
+    {
+        try
+        {
+            var targets = ScreenRecordingService.GetTargets();
+            RecordingTargetComboBox.ItemsSource = targets;
+            RecordingTargetComboBox.SelectedItem =
+                targets.FirstOrDefault(target =>
+                    target.IsWindow && target.Name.Contains("GameLoop", StringComparison.OrdinalIgnoreCase)) ??
+                targets.FirstOrDefault(target => !target.IsWindow) ??
+                targets.FirstOrDefault();
+        }
+        catch (Exception exception)
+        {
+            ShowError("Pencere ve monitörler listelenemedi.", exception);
+        }
+    }
+
+    private void RefreshRecordingTargetsButton_Click(object sender, RoutedEventArgs e) =>
+        RefreshRecordingTargets();
+
+    private void ChangeRecordingFolderButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = "Ekran kayıt klasörünü seç",
+            Multiselect = false,
+            InitialDirectory = Directory.Exists(_recordingFolder)
+                ? _recordingFolder
+                : Environment.GetFolderPath(Environment.SpecialFolder.MyVideos)
+        };
+        if (dialog.ShowDialog(this) == true)
+        {
+            _recordingFolder = dialog.FolderName;
+            RecordingFolderTextBox.Text = _recordingFolder;
+        }
+    }
+
+    private void OpenRecordingFolderButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(_recordingFolder);
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = _recordingFolder,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception exception)
+        {
+            ShowError("Kayıt klasörü açılamadı.", exception);
+        }
+    }
+
+    private void StartRecordingButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (RecordingTargetComboBox.SelectedItem is not RecordingTarget target ||
+            RecordingQualityComboBox.SelectedItem is not RecordingQuality quality)
+        {
+            MessageBox.Show("Önce kayıt alanı ve kaliteyi seç.", "Ekran kaydı",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var mode = (RecordingAudioComboBox.SelectedItem as System.Windows.Controls.ComboBoxItem)?
+            .Tag?.ToString() ?? "both";
+        var outputPath = Path.Combine(
+            _recordingFolder,
+            $"GameLoopPerformance-{DateTime.Now:yyyyMMdd-HHmmss}.avi");
+        var options = new RecordingOptions(
+            target,
+            quality,
+            mode is "both" or "system",
+            mode is "both" or "microphone",
+            SystemAudioLevelSlider.Value / 100d,
+            MicrophoneLevelSlider.Value / 100d,
+            outputPath);
+
+        try
+        {
+            _screenRecordingService.Start(options);
+            StartRecordingButton.IsEnabled = false;
+            StopRecordingButton.IsEnabled = true;
+            RecordingTargetComboBox.IsEnabled = false;
+            RecordingQualityComboBox.IsEnabled = false;
+            RecordingAudioComboBox.IsEnabled = false;
+            RefreshRecordingTargetsButton.IsEnabled = false;
+            RecordingStatusText.Text = $"Kayıt başladı · {target.Name} · {quality.Name}";
+            StatusText.Text = $"Ekran kaydı başladı: {outputPath}";
+        }
+        catch (Exception exception)
+        {
+            ShowError("Ekran kaydı başlatılamadı.", exception);
+        }
+    }
+
+    private async void StopRecordingButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            StopRecordingButton.IsEnabled = false;
+            RecordingStatusText.Text = "Kayıt dosyası tamamlanıyor...";
+            await _screenRecordingService.StopAsync();
+            var outputPath = Directory.Exists(_recordingFolder)
+                ? Directory.EnumerateFiles(_recordingFolder, "GameLoopPerformance-*.avi")
+                    .OrderByDescending(File.GetLastWriteTimeUtc)
+                    .FirstOrDefault()
+                : null;
+            RecordingStatusText.Text = outputPath is null
+                ? "Kayıt tamamlandı."
+                : $"Kayıt tamamlandı: {outputPath}";
+            StatusText.Text = RecordingStatusText.Text;
+        }
+        catch (Exception exception)
+        {
+            ShowError("Ekran kaydı durdurulamadı.", exception);
+        }
+        finally
+        {
+            StartRecordingButton.IsEnabled = true;
+            StopRecordingButton.IsEnabled = false;
+            RecordingTargetComboBox.IsEnabled = true;
+            RecordingQualityComboBox.IsEnabled = true;
+            RecordingAudioComboBox.IsEnabled = true;
+            RefreshRecordingTargetsButton.IsEnabled = true;
+        }
+    }
+
+    private async Task StopRecordingForCloseAsync()
+    {
+        if (!_screenRecordingService.IsRecording)
+        {
+            return;
+        }
+
+        await _screenRecordingService.StopAsync();
     }
 
     private async Task LoadPowerPlansAsync()
