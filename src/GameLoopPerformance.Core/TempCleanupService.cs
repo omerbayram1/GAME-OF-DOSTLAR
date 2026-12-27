@@ -37,7 +37,6 @@ public sealed class TempCleanupService
             Path.Combine(local, "Temp", "Tencent", "GameLoop"),
             Path.Combine(local, "Temp", "Tencent", "Androws"),
             Path.Combine(windows, "Temp", "Tencent", "GameLoop"),
-            Path.Combine(roaming, "Tencent", "beacon", "androws"),
             Path.Combine(local, "Temp", "AndroidEmulator")
         ]);
     }

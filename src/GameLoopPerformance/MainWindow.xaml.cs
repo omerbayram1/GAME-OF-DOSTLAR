@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Threading;
 using GameLoopPerformance.Core;
@@ -15,11 +16,16 @@ public partial class MainWindow : Window
     private readonly WindowsPerformanceMonitor _performanceMonitor = new();
     private readonly UpdateService _updateService = new();
     private readonly GraphicsProcessPriorityService _priorityService = new();
+    private readonly GameFileScanService _gameFileScanService = new();
     private readonly DispatcherTimer _metricsTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _priorityTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly string _gameShortcutStatePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "GameLoopPerformance", "game-shortcut.txt");
+    private readonly string _gameFileScanReportPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "GameLoopPerformance", "game-file-scan-report.json");
+    private static readonly JsonSerializerOptions GameFileScanJsonOptions = new() { WriteIndented = true };
     private Task<string>? _priorityTask;
     private IReadOnlyCollection<string> _priorityExecutables = [];
     private bool _priorityMonitoring;
@@ -29,20 +35,34 @@ public partial class MainWindow : Window
     private bool _recoveryBlocked;
     private bool _isBusy;
     private int _statusTicks;
+    private CancellationTokenSource? _gameFileScanCancellation;
+    private GameFileScanReport? _gameFileScanReport;
 
     public MainWindow()
     {
         InitializeComponent();
         GpuPreferenceComboBox.ItemsSource = GpuPreferenceOption.Available;
+        EmulatorResolutionComboBox.ItemsSource = EmulatorResolutionOption.Available;
+        EmulatorResolutionComboBox.SelectedItem =
+            EmulatorResolutionOption.Available.First(static option => option.Width == 1920 && option.Height == 1440);
+        NvidiaTextureQualityComboBox.ItemsSource = NvidiaProfileService.TextureQualityOptions;
+        NvidiaTextureQualityComboBox.SelectedItem = NvidiaProfileService.TextureQualityOptions[0];
+        NvidiaVSyncComboBox.ItemsSource = NvidiaProfileService.VSyncOptions;
+        NvidiaVSyncComboBox.SelectedItem = NvidiaProfileService.VSyncOptions[0];
         GpuPreferenceComboBox.SelectedItem =
             GpuPreferenceOption.Available.First(static option => option.Value == 2);
         LoadGameShortcut();
+        LoadEmulatorResolution();
         RefreshBackups();
         RestoreSettingsButton.IsEnabled = HasPendingSettings;
         _metricsTimer.Tick += (_, _) => UpdatePerformanceMetrics();
         _priorityTimer.Tick += async (_, _) => await ScanProcessPriorityAsync();
         Loaded += async (_, _) => await InitializeAsync();
-        Closed += (_, _) => _metricsTimer.Stop();
+        Closed += (_, _) =>
+        {
+            _metricsTimer.Stop();
+            _gameFileScanCancellation?.Cancel();
+        };
         Closing += Window_Closing;
     }
 
@@ -79,6 +99,9 @@ public partial class MainWindow : Window
                 break;
             case 4:
                 ControlsNav.IsChecked = true;
+                break;
+            case 5:
+                FileScanNav.IsChecked = true;
                 break;
         }
     }
@@ -257,6 +280,7 @@ public partial class MainWindow : Window
         UpdatePerformanceMetrics();
         _metricsTimer.Start();
         await CheckForUpdatesAsync(showUpToDate: false);
+        await LoadOrScanGameFilesAsync();
     }
 
     private async void LaunchGameButton_Click(object sender, RoutedEventArgs e) => await LaunchAsync(directGame: false);
@@ -277,6 +301,21 @@ public partial class MainWindow : Window
 
         if (!EnsureGameLoopStopped())
         {
+            return;
+        }
+
+        int resolutionWidth;
+        int resolutionHeight;
+        int resolutionDpi;
+        try
+        {
+            resolutionWidth = ParseResolutionInput(ResolutionWidthTextBox.Text, 640, 7680, "Genişlik");
+            resolutionHeight = ParseResolutionInput(ResolutionHeightTextBox.Text, 480, 4320, "Yükseklik");
+            resolutionDpi = ParseResolutionInput(ResolutionDpiTextBox.Text, 100, 1000, "DPI");
+        }
+        catch (ArgumentException exception)
+        {
+            MessageBox.Show(exception.Message, "GameLoop görüntü ayarı", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -317,8 +356,27 @@ public partial class MainWindow : Window
             return;
         }
 
+        var nvidiaExecutables = executables
+            .Where(static path => new[] { "GameLoop.exe", "GameLoopVm.exe", "GLABoxHeadless.exe" }
+                .Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase))
+            .ToArray();
+        if (NvidiaProfileCheckBox.IsChecked == true &&
+            (nvidiaExecutables.Length == 0 ||
+             NvidiaTextureQualityComboBox.SelectedItem is not NvidiaProfileOption ||
+             NvidiaVSyncComboBox.SelectedItem is not NvidiaProfileOption))
+        {
+            MessageBox.Show(
+                "NVIDIA profil ayarı için GameLoop uygulaması ve geçerli doku/VSync değerleri seçilmelidir.",
+                "GameLoop NVIDIA profili",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
+        var textureQuality = NvidiaTextureQualityComboBox.SelectedItem as NvidiaProfileOption;
+        var verticalSync = NvidiaVSyncComboBox.SelectedItem as NvidiaProfileOption;
+
         if (MessageBox.Show(
-                $"\"{plan.Name}\" güç planı, Windows Oyun Modu ve \"{gpuPreference.Name}\" GPU tercihi {executables.Count} GameLoop .exe dosyası için uygulanacak. {(directGame ? "Seçilen oyun kısayolu açılacak; GameLoop altyapısı ve gerekirse penceresi çalışacaktır." : "GameLoop başlatılacak.")}{(HighPriorityCheckBox.IsChecked == true ? " OpenGL/Vulkan DLL kullanan işlemler yüksek öncelik için izlenecek." : "")} Uygulamayı kapatınca önceki ayarlar geri yüklenecek.\n\nDevam edilsin mi?",
+                $"\"{plan.Name}\" güç planı, Windows Oyun Modu ve \"{gpuPreference.Name}\" GPU tercihi {executables.Count} GameLoop .exe dosyası için uygulanacak. {(NvidiaProfileCheckBox.IsChecked == true ? $"{nvidiaExecutables.Length} GameLoop NVIDIA uygulamasının sürücü profiline doku: {textureQuality!.Name}, VSync: {verticalSync!.Name} yazılacak." : "")} {(directGame ? "Seçilen oyun kısayolu açılacak; GameLoop altyapısı ve gerekirse penceresi çalışacaktır." : "GameLoop başlatılacak.")}{(HighPriorityCheckBox.IsChecked == true ? " OpenGL/Vulkan DLL kullanan işlemler yüksek öncelik için izlenecek." : "")} Uygulamayı kapatınca önceki ayarlar geri yüklenecek.\n\nDevam edilsin mi?",
                 "PUBG Mobile Beta için başlat",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question) != MessageBoxResult.Yes)
@@ -332,6 +390,14 @@ public partial class MainWindow : Window
             await _optimizationService.ApplyPowerPlanAsync(plan.Id);
             _optimizationService.ApplyWindowsGameMode();
             _optimizationService.ApplyGpuPreference(executables, gpuPreference.Value);
+            _optimizationService.ApplyEmulatorResolution(resolutionWidth, resolutionHeight, resolutionDpi);
+            if (NvidiaProfileCheckBox.IsChecked == true)
+            {
+                var snapshots = _optimizationService.ApplyNvidiaProfileSettings(
+                    nvidiaExecutables, textureQuality!.Value, verticalSync!.Value);
+                NvidiaProfileStatusText.Text =
+                    $"NVIDIA DRS profillerine doku: {textureQuality.Name}, VSync: {verticalSync.Name} yazıldı ({snapshots.Count / 2} profil). Kapatınca geri alınacak.";
+            }
 
             Process? process;
             try
@@ -365,7 +431,7 @@ public partial class MainWindow : Window
             }
 
             RestoreSettingsButton.IsEnabled = HasPendingSettings;
-            CurrentPowerPlanText.Text = $"Etkin güç planı: {plan.Name}";
+            CurrentPowerPlanText.Text = $"Etkin güç planı: {plan.Name} · GameLoop çözünürlük isteği: {resolutionWidth} x {resolutionHeight} @ {resolutionDpi} DPI";
             StatusText.Text = directGame
                 ? "Oyun kısayolu Windows'a gönderildi. Oyunun açıldığı doğrulanmadı; GameLoop altyapısı veya penceresi açılabilir."
                 : "GameLoop başlatıldı. PUBG Mobile Beta'yı emülatör içinden aç; bu pencere kapanınca önceki Windows ayarları geri yüklenir.";
@@ -447,8 +513,26 @@ public partial class MainWindow : Window
             if (File.Exists(_gameShortcutStatePath))
             {
                 _gameShortcutPath = File.ReadAllText(_gameShortcutStatePath).Trim();
-                UpdateGameShortcutDisplay();
             }
+
+            if (!HasValidGameShortcut())
+            {
+                var discovered = _inventoryScanner.GetPubgShortcuts();
+                if (discovered.Count == 1)
+                {
+                    _gameShortcutPath = discovered[0];
+                    Directory.CreateDirectory(Path.GetDirectoryName(_gameShortcutStatePath)!);
+                    File.WriteAllText(_gameShortcutStatePath, _gameShortcutPath);
+                }
+                else if (discovered.Count > 1)
+                {
+                    GameShortcutStatusText.Text =
+                        $"{discovered.Count} PUBG kısayolu bulundu; başlatmak için doğru Beta kısayolunu seç.";
+                    return;
+                }
+            }
+
+            UpdateGameShortcutDisplay();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -460,6 +544,61 @@ public partial class MainWindow : Window
         !string.IsNullOrWhiteSpace(_gameShortcutPath) &&
         string.Equals(Path.GetExtension(_gameShortcutPath), ".lnk", StringComparison.OrdinalIgnoreCase) &&
         File.Exists(_gameShortcutPath);
+
+    private void LoadEmulatorResolution()
+    {
+        try
+        {
+            var current = _optimizationService.GetEmulatorResolution();
+            if (current is null)
+            {
+                EmulatorResolutionStatusText.Text = "Kayıtlı özel çözünürlük bulunamadı; seçilen değer GameLoop'a başlatmadan önce yazılır.";
+                return;
+            }
+
+            var option = EmulatorResolutionOption.Available.FirstOrDefault(candidate =>
+                candidate.Width == current.Value.Width &&
+                candidate.Height == current.Value.Height &&
+                candidate.Dpi == current.Value.Dpi);
+            EmulatorResolutionComboBox.SelectedItem = option ?? EmulatorResolutionOption.Available[^1];
+
+            ResolutionWidthTextBox.Text = current.Value.Width.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            ResolutionHeightTextBox.Text = current.Value.Height.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            ResolutionDpiTextBox.Text = current.Value.Dpi.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            EmulatorResolutionStatusText.Text =
+                $"Kayıtlı GameLoop isteği: {current.Value.Width} x {current.Value.Height} @ {current.Value.Dpi} DPI.";
+        }
+        catch (Exception exception) when (exception is UnauthorizedAccessException or System.Security.SecurityException or InvalidDataException)
+        {
+            EmulatorResolutionStatusText.Text = $"GameLoop çözünürlüğü okunamadı: {exception.Message}";
+        }
+    }
+
+    private void EmulatorResolutionComboBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (EmulatorResolutionComboBox.SelectedItem is not EmulatorResolutionOption option ||
+            option.Width <= 0 || option.Height <= 0 || option.Dpi <= 0 ||
+            ResolutionWidthTextBox is null || ResolutionHeightTextBox is null || ResolutionDpiTextBox is null)
+        {
+            return;
+        }
+
+        ResolutionWidthTextBox.Text = option.Width.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        ResolutionHeightTextBox.Text = option.Height.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        ResolutionDpiTextBox.Text = option.Dpi.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static int ParseResolutionInput(string input, int minimum, int maximum, string label)
+    {
+        if (!int.TryParse(input, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var value) ||
+            value < minimum || value > maximum)
+        {
+            throw new ArgumentException($"{label} değeri {minimum} ile {maximum} arasında tam sayı olmalı.");
+        }
+
+        return value;
+    }
 
     private void UpdateGameShortcutDisplay()
     {
@@ -756,6 +895,166 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task LoadOrScanGameFilesAsync()
+    {
+        if (!File.Exists(_gameFileScanReportPath))
+        {
+            await ScanGameFilesAsync();
+            return;
+        }
+
+        try
+        {
+            var json = await File.ReadAllTextAsync(_gameFileScanReportPath);
+            _gameFileScanReport = JsonSerializer.Deserialize<GameFileScanReport>(json)
+                ?? throw new InvalidDataException("Önceki oyun dosyası raporu boş veya bozuk.");
+            DisplayGameFileScanReport(_gameFileScanReport);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+        {
+            ShowError("Kaydedilmiş oyun dosyası raporu okunamadı; yeniden tarama başlatılabilir.", exception);
+        }
+    }
+
+    private async void ScanGameFilesButton_Click(object sender, RoutedEventArgs e) =>
+        await ScanGameFilesAsync();
+
+    private void CancelGameFileScanButton_Click(object sender, RoutedEventArgs e) =>
+        _gameFileScanCancellation?.Cancel();
+
+    private async Task ScanGameFilesAsync()
+    {
+        if (_gameFileScanCancellation is not null)
+        {
+            return;
+        }
+
+        var cancellation = new CancellationTokenSource();
+        _gameFileScanCancellation = cancellation;
+        ScanGameFilesButton.IsEnabled = false;
+        CancelGameFileScanButton.IsEnabled = true;
+        ExportGameFileScanButton.IsEnabled = false;
+        GameFileScanSummaryText.Text =
+            "GameLoop klasörleri salt okunur taranıyor. Ayar/kayıt dosyaları açılmaz; yalnızca uygulama EXE sürüm kaynağı okunur. Tarama üç dakika ile sınırlandırılmıştır.";
+        var progress = new Progress<GameFileScanProgress>(state =>
+        {
+            GameFileScanSummaryText.Text =
+                $"{state.RootLabel} taranıyor · {state.FilesScanned:N0} dosya incelendi...";
+        });
+
+        try
+        {
+            var report = await Task.Run(
+                () => _gameFileScanService.Scan(progress, cancellation.Token),
+                cancellation.Token);
+            await SaveGameFileScanReportAsync(report, cancellation.Token);
+            _gameFileScanReport = report;
+            DisplayGameFileScanReport(report);
+            StatusText.Text = report.IsComplete
+                ? "GameLoop oyun dosyalarının metadata taraması tamamlandı; veri dışarı gönderilmedi."
+                : "Oyun dosyası taraması kısmi tamamlandı; rapordaki sınır/açıklamaya bak.";
+        }
+        catch (OperationCanceledException)
+        {
+            GameFileScanSummaryText.Text = "Tarama iptal edildi; önceki rapor değişmedi.";
+        }
+        catch (Exception exception)
+        {
+            ShowError("GameLoop oyun dosyaları taranamadı.", exception);
+        }
+        finally
+        {
+            _gameFileScanCancellation = null;
+            cancellation.Dispose();
+            ScanGameFilesButton.IsEnabled = true;
+            CancelGameFileScanButton.IsEnabled = false;
+            ExportGameFileScanButton.IsEnabled = _gameFileScanReport is not null;
+        }
+    }
+
+    private async Task SaveGameFileScanReportAsync(
+        GameFileScanReport report,
+        CancellationToken cancellationToken)
+    {
+        var directory = Path.GetDirectoryName(_gameFileScanReportPath)!;
+        Directory.CreateDirectory(directory);
+        var temporaryPath = $"{_gameFileScanReportPath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            var json = JsonSerializer.Serialize(report, GameFileScanJsonOptions);
+            await File.WriteAllTextAsync(temporaryPath, json, cancellationToken);
+            File.Move(temporaryPath, _gameFileScanReportPath, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath))
+            {
+                File.Delete(temporaryPath);
+            }
+        }
+    }
+
+    private void DisplayGameFileScanReport(GameFileScanReport report)
+    {
+        var fileRows = report.ConfigurationFiles
+            .Concat(report.LargestFiles)
+            .GroupBy(static file => $"{file.RootLabel}\0{file.RelativePath}", StringComparer.OrdinalIgnoreCase)
+            .Select(static group =>
+            {
+                var file = group.First();
+                return group.Count() > 1 ? file with { Category = "Ayar/kayıt adayı ve büyük dosya" } : file;
+            })
+            .OrderBy(static file => file.RootLabel, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static file => file.RelativePath, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var extensionSummary = string.Join(", ", report.Extensions
+            .Take(8)
+            .Select(static extension =>
+                $"{(string.IsNullOrWhiteSpace(extension.Extension) ? "(uzantısız)" : extension.Extension)}: {extension.FileCount:N0}"));
+        var stopReason = string.IsNullOrWhiteSpace(report.StopReason) ? "" : $" · {report.StopReason}";
+        var truncated = report.ConfigurationFilesTruncated ? " · Ayar dosyası listesi rapor sınırında kısaltıldı" : "";
+        GameFileScanSummaryText.Text =
+            $"{report.ScannedAtUtc.ToLocalTime():yyyy-MM-dd HH:mm} · {report.TotalFiles:N0} dosya · {FormatBytes(report.TotalBytes)} · {(report.IsComplete ? "tam tarama" : "kısmi tarama")}{stopReason}{truncated}\nDosya türleri: {extensionSummary}";
+        GameFileScanRootSummaryText.Text = string.Join(Environment.NewLine, report.Roots.Select(static root =>
+            $"{root.RootLabel}: {root.Status} · {root.FileCount:N0} dosya · {FormatBytes(root.Bytes)}" +
+            (root.Errors > 0 ? $" · {root.Errors} erişim hatası" : "")));
+        GameFileScanGrid.ItemsSource = fileRows;
+        ExportGameFileScanButton.IsEnabled = true;
+    }
+
+    private async void ExportGameFileScanButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_gameFileScanReport is null)
+        {
+            return;
+        }
+
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "GameLoop tarama raporunu dışa aktar",
+            FileName = $"GameLoop-file-scan-{DateTime.Now:yyyyMMdd-HHmm}.json",
+            Filter = "JSON raporu (*.json)|*.json",
+            AddExtension = true,
+            DefaultExt = ".json",
+            OverwritePrompt = true
+        };
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        try
+        {
+            var json = JsonSerializer.Serialize(_gameFileScanReport, GameFileScanJsonOptions);
+            await File.WriteAllTextAsync(dialog.FileName, json);
+            StatusText.Text = "Rapor kaydedildi. İnceleyip istersen bu sohbete kendin ekleyebilirsin; uygulama otomatik gönderim yapmaz.";
+        }
+        catch (Exception exception)
+        {
+            ShowError("Oyun dosyası raporu kaydedilemedi.", exception);
+        }
+    }
+
     private async Task LoadPowerPlansAsync()
     {
         try
@@ -873,6 +1172,7 @@ public partial class MainWindow : Window
         PowerPlanComboBox.IsEnabled = !isBusy;
         GpuPreferenceComboBox.IsEnabled = !isBusy;
         LaunchPathComboBox.IsEnabled = !isBusy;
+        EmulatorResolutionComboBox.IsEnabled = !isBusy;
         if (status is not null)
         {
             StatusText.Text = status;

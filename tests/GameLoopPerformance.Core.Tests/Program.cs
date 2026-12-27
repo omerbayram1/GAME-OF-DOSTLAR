@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.InteropServices;
 using GameLoopPerformance.Core;
 using GameLoopPerformance;
 
@@ -6,12 +8,42 @@ var settingsRoot = Path.Combine(temporaryRoot, "Roaming", "Tencent", "GameLoop")
 var backupRoot = Path.Combine(temporaryRoot, "Backups");
 var outsideRoot = Path.Combine(temporaryRoot, "outside");
 var tempRoot = Path.Combine(temporaryRoot, "Temp", "Tencent", "GameLoop");
+var scanRoot = Path.Combine(temporaryRoot, "scan-root");
 Directory.CreateDirectory(settingsRoot);
 Directory.CreateDirectory(outsideRoot);
 Directory.CreateDirectory(tempRoot);
+Directory.CreateDirectory(Path.Combine(scanRoot, "nested"));
 
 try
 {
+    var drsSettingType = typeof(NvidiaProfileService).GetNestedType("DrsSetting", BindingFlags.NonPublic)!;
+    Assert(Marshal.SizeOf(drsSettingType) == 12320 &&
+           Marshal.OffsetOf(drsSettingType, "SettingId").ToInt32() == 4100 &&
+           Marshal.OffsetOf(drsSettingType, "SettingLocation").ToInt32() == 4108 &&
+           Marshal.OffsetOf(drsSettingType, "CurrentValue").ToInt32() == 8220,
+        "NVIDIA DRS setting must match the native driver structure layout.");
+    var drsApplicationType = typeof(NvidiaProfileService).GetNestedType("DrsApplication", BindingFlags.NonPublic)!;
+    Assert(Marshal.SizeOf(drsApplicationType) == 20492,
+        "NVIDIA DRS application must match the native driver structure layout.");
+
+    await File.WriteAllTextAsync(Path.Combine(scanRoot, "nested", "Active.sav"), "game settings");
+    await File.WriteAllBytesAsync(Path.Combine(scanRoot, "assets.pak"), new byte[128]);
+    var fileScan = new GameFileScanService(
+    [
+        new GameFileScanRoot("Test GameLoop root", scanRoot),
+        new GameFileScanRoot("Protected Tencent telemetry", scanRoot, IsProtected: true)
+    ]).Scan();
+    Assert(fileScan.IsComplete && fileScan.TotalFiles == 2 && fileScan.TotalBytes == 141,
+        "Game file scan should walk allowed roots and aggregate file metadata.");
+    Assert(fileScan.ConfigurationFiles.Count == 1 &&
+           fileScan.ConfigurationFiles[0].RelativePath == "nested/Active.sav" &&
+           fileScan.Roots[1].Status.Contains("taranmadı", StringComparison.OrdinalIgnoreCase),
+        "Game file scan should report configuration paths and leave protected roots untouched.");
+    var reportJson = System.Text.Json.JsonSerializer.Serialize(fileScan);
+    Assert(!reportJson.Contains(scanRoot, StringComparison.OrdinalIgnoreCase) &&
+           !reportJson.Contains("game settings", StringComparison.Ordinal),
+        "Game file scan reports must omit absolute user paths and file contents.");
+
     Assert(UpdateReleaseTag.TryParse("gameloop-performance-v0.1.4", out var updateVersion) &&
            updateVersion == new Version(0, 1, 4), "GameLoop release tags should provide their version.");
     Assert(!UpdateReleaseTag.TryParse("v1.0.15", out _) &&
@@ -137,7 +169,7 @@ try
         "Invalid priority recovery data must not be silently discarded.");
     Assert(File.Exists(priorityState), "Invalid priority recovery data must be retained for investigation.");
 
-    Console.WriteLine("All core backup, cleanup, update, and priority recovery safety tests passed.");
+    Console.WriteLine("All backup, cleanup, update, process recovery, file-scan privacy, and NVIDIA DRS layout tests passed.");
 }
 finally
 {

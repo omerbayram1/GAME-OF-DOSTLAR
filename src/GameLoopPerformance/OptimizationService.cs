@@ -10,6 +10,8 @@ public sealed class OptimizationService
 {
     private const string GpuPreferencesKey = @"Software\Microsoft\DirectX\UserGpuPreferences";
     private const string GameBarKey = @"Software\Microsoft\GameBar";
+    private const string MobileGamePcKey = @"Software\Tencent\MobileGamePC";
+    private readonly NvidiaProfileService _nvidiaProfileService = new();
     private static readonly Guid HighPerformancePlanId = new("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
     private static readonly HashSet<string> GameLoopExecutableNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -43,6 +45,58 @@ public sealed class OptimizationService
         "optimization-state.json");
 
     public bool HasPendingChanges => File.Exists(_statePath);
+
+    public (int Width, int Height, int Dpi)? GetEmulatorResolution()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(MobileGamePcKey, writable: false);
+        if (key is null)
+        {
+            return null;
+        }
+
+        var width = ReadDword(key, "VMResWidth");
+        var height = ReadDword(key, "VMResHeight");
+        var dpi = ReadDword(key, "VMDPI");
+        return width is > 0 && height is > 0 && dpi is > 0
+            ? (width.Value, height.Value, dpi.Value)
+            : null;
+    }
+
+    public void ApplyEmulatorResolution(int width, int height, int dpi)
+    {
+        if (width is < 640 or > 7680 || height is < 480 or > 4320 || dpi is < 100 or > 1000)
+        {
+            throw new ArgumentOutOfRangeException(nameof(width), "GameLoop çözünürlüğü veya DPI desteklenen aralığın dışında.");
+        }
+
+        using var existingKey = Registry.CurrentUser.OpenSubKey(MobileGamePcKey, writable: false);
+        var state = ReadState();
+        state.MobileGamePcKeyExisted ??= existingKey is not null;
+        foreach (var (name, _) in new[] { ("VMResWidth", width), ("VMResHeight", height), ("VMDPI", dpi) })
+        {
+            if (state.MobileGamePcValues.Any(
+                    entry => string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            var existed = existingKey?.GetValueNames().Contains(name, StringComparer.OrdinalIgnoreCase) == true;
+            var value = existed ? ReadDword(existingKey!, name) : null;
+            if (existed && value is null)
+            {
+                throw new InvalidDataException($"GameLoop kayıt değeri DWORD türünde değil: {name}");
+            }
+
+            state.MobileGamePcValues.Add(new RegistryDwordSnapshot(name, existed, value));
+        }
+
+        SaveState(state);
+        using var key = Registry.CurrentUser.CreateSubKey(MobileGamePcKey, writable: true)
+            ?? throw new InvalidOperationException("GameLoop MobileGamePC kayıt defteri anahtarı oluşturulamadı.");
+        key.SetValue("VMResWidth", width, RegistryValueKind.DWord);
+        key.SetValue("VMResHeight", height, RegistryValueKind.DWord);
+        key.SetValue("VMDPI", dpi, RegistryValueKind.DWord);
+    }
 
     public async Task<IReadOnlyList<PowerPlan>> GetPowerPlansAsync(CancellationToken cancellationToken = default)
     {
@@ -197,6 +251,26 @@ public sealed class OptimizationService
         key.SetValue("AllowAutoGameMode", 1, RegistryValueKind.DWord);
     }
 
+    public IReadOnlyList<NvidiaProfileSnapshot> ApplyNvidiaProfileSettings(
+        IEnumerable<string> gameLoopExecutables,
+        uint textureQuality,
+        uint verticalSync)
+    {
+        ArgumentNullException.ThrowIfNull(gameLoopExecutables);
+        var state = ReadState();
+        if (state.NvidiaProfileSnapshots.Count > 0)
+        {
+            _nvidiaProfileService.Apply(gameLoopExecutables, textureQuality, verticalSync);
+            return state.NvidiaProfileSnapshots;
+        }
+
+        return _nvidiaProfileService.CaptureAndApply(gameLoopExecutables, textureQuality, verticalSync, snapshots =>
+        {
+            state.NvidiaProfileSnapshots = snapshots.ToList();
+            SaveState(state);
+        });
+    }
+
     public async Task RestorePreviousSettingsAsync(CancellationToken cancellationToken = default)
     {
         if (!File.Exists(_statePath))
@@ -206,6 +280,18 @@ public sealed class OptimizationService
 
         var state = ReadState();
         var errors = new List<Exception>();
+        if (state.NvidiaProfileSnapshots.Count > 0)
+        {
+            try
+            {
+                _nvidiaProfileService.Restore(state.NvidiaProfileSnapshots);
+            }
+            catch (Exception exception)
+            {
+                errors.Add(exception);
+            }
+        }
+
         if (state.OriginalPowerPlanId is Guid planId)
         {
             try
@@ -285,6 +371,39 @@ public sealed class OptimizationService
             }
         }
 
+        if (state.MobileGamePcValues.Count > 0)
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(MobileGamePcKey, writable: true);
+                if (key is null)
+                {
+                    if (state.MobileGamePcValues.Any(static entry => entry.Existed))
+                    {
+                        throw new InvalidOperationException("Önceki GameLoop görüntü ayarı kayıt anahtarı bulunamadı.");
+                    }
+                }
+                else
+                {
+                    foreach (var entry in state.MobileGamePcValues)
+                    {
+                        if (entry.Existed)
+                        {
+                            key.SetValue(entry.Name, entry.Value!.Value, RegistryValueKind.DWord);
+                        }
+                        else
+                        {
+                            key.DeleteValue(entry.Name, throwOnMissingValue: false);
+                        }
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is UnauthorizedAccessException or System.Security.SecurityException or InvalidOperationException)
+            {
+                errors.Add(exception);
+            }
+        }
+
         if (errors.Count > 0)
         {
             throw new AggregateException("Bazı ayarlar geri alınamadı. Uygulamayı yönetici olarak çalıştırıp tekrar deneyin.", errors);
@@ -292,6 +411,7 @@ public sealed class OptimizationService
 
         DeleteEmptyKeyIfCreated(GpuPreferencesKey, state.GpuPreferenceKeyExisted);
         DeleteEmptyKeyIfCreated(GameBarKey, state.GameBarKeyExisted);
+        DeleteEmptyKeyIfCreated(MobileGamePcKey, state.MobileGamePcKeyExisted);
 
         File.Delete(_statePath);
     }
@@ -319,6 +439,21 @@ public sealed class OptimizationService
         using var stream = File.OpenRead(_statePath);
         return JsonSerializer.Deserialize<OptimizationState>(stream, JsonOptions)
             ?? throw new InvalidDataException("Önceki ayarların yedek dosyası bozuk.");
+    }
+
+    private static int? ReadDword(RegistryKey key, string name)
+    {
+        if (!key.GetValueNames().Contains(name, StringComparer.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        if (key.GetValueKind(name) != RegistryValueKind.DWord)
+        {
+            throw new InvalidDataException($"GameLoop kayıt değeri DWORD türünde değil: {name}");
+        }
+
+        return Convert.ToInt32(key.GetValue(name), System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private void SaveState(OptimizationState state)
@@ -440,8 +575,11 @@ public sealed class OptimizationService
         public Guid? OriginalPowerPlanId { get; set; }
         public bool? GpuPreferenceKeyExisted { get; set; }
         public bool? GameBarKeyExisted { get; set; }
+        public bool? MobileGamePcKeyExisted { get; set; }
         public List<GpuPreferenceSnapshot> GpuPreferences { get; set; } = [];
         public List<RegistryDwordSnapshot> GameModeValues { get; set; } = [];
+        public List<RegistryDwordSnapshot> MobileGamePcValues { get; set; } = [];
+        public List<NvidiaProfileSnapshot> NvidiaProfileSnapshots { get; set; } = [];
     }
 
     private sealed record GpuPreferenceSnapshot(string Path, bool Existed, string? Value);

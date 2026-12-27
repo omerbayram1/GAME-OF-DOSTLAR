@@ -8,5 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\GameLoopPerformance.Core\GameLoopPerformance.Core.csproj" />
     <Compile Include="..\..\src\GameLoopPerformance\GraphicsProcessPriorityService.cs" Link="GraphicsProcessPriorityService.cs" />
+    <Compile Include="..\..\src\GameLoopPerformance\NvidiaProfileService.cs" Link="NvidiaProfileService.cs" />
+    <Compile Include="..\..\src\GameLoopPerformance\GameFileScanService.cs" Link="GameFileScanService.cs" />
   </ItemGroup>
 </Project>

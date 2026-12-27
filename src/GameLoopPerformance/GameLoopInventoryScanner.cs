@@ -15,7 +15,9 @@ public sealed class GameLoopInventoryScanner
     {
         var rows = new List<InventoryRow>();
         AddFileSystemEntries(rows);
+        AddGameLoopGraphicsLibraries(rows);
         AddRegistryEntries(rows);
+        AddEmulatorResolutionEntries(rows);
         AddServiceEntry(rows);
         AddGpuPreferenceEntries(rows);
         AddGameModeEntry(rows);
@@ -53,6 +55,21 @@ public sealed class GameLoopInventoryScanner
                     ? version
                     : new Version())
             .ToArray();
+
+    public IReadOnlyList<string> GetPubgShortcuts()
+    {
+        var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        var programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+        var errors = new List<string>();
+        var shortcuts = FindPubgShortcuts(roaming, desktop, programs, errors);
+        if (errors.Count > 0)
+        {
+            throw new IOException($"Bazı PUBG kısayol konumları okunamadı: {string.Join("; ", errors)}");
+        }
+
+        return shortcuts.OrderBy(static path => path, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
 
     public bool IsGameLoopRunning()
     {
@@ -92,9 +109,11 @@ public sealed class GameLoopInventoryScanner
             .Distinct(StringComparer.OrdinalIgnoreCase);
         var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var user = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         var commonPrograms = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
+        var pinnedRoot = Path.Combine(
+            roaming, "Microsoft", "Internet Explorer", "Quick Launch",
+            "User Pinned", "ImplicitAppShortcuts");
 
         var paths = new List<(string Category, string Path)>();
         foreach (var programFiles in programFilesRoots)
@@ -110,17 +129,66 @@ public sealed class GameLoopInventoryScanner
             ("Geçici dosyalar", Path.Combine(local, "Temp", "Tencent", "GameLoop")),
             ("Geçici dosyalar", Path.Combine(local, "Temp", "Tencent", "Androws")),
             ("Geçici dosyalar", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp", "Tencent", "GameLoop")),
-            ("Geçici dosyalar", Path.Combine(roaming, "Tencent", "beacon", "androws")),
             ("Geçici dosyalar", Path.Combine(local, "Temp", "AndroidEmulator")),
             ("Kısayol", Path.Combine(desktop, "GameLoop.lnk")),
             ("Kısayol", Path.Combine(commonPrograms, "GameLoop.lnk")),
-            ("Kısayol", Path.Combine(user, "AppData", "Roaming", "Microsoft", "Internet Explorer", "Quick Launch", "User Pinned", "ImplicitAppShortcuts", "1b029ce74379ca4b", "PUBG MOBILE.lnk"))
+            ("Paylaşılan Tencent telemetrisi (korunur)", Path.Combine(roaming, "Tencent", "beacon", "androws"))
         ]);
+
+        var shortcutErrors = new List<string>();
+        var pubgShortcuts = FindPubgShortcuts(roaming, desktop, Environment.GetFolderPath(Environment.SpecialFolder.Programs), shortcutErrors);
+        paths.AddRange(pubgShortcuts.Select(static shortcut => ("PUBG oyun kısayolu", shortcut)));
+        paths.AddRange(shortcutErrors.Select(static error =>
+            ("PUBG kısayol araması", error)));
+        if (Directory.Exists(pinnedRoot) &&
+            !pubgShortcuts.Any(path => path.StartsWith(pinnedRoot, StringComparison.OrdinalIgnoreCase)))
+        {
+            paths.Add(("PUBG oyun kısayolu", Path.Combine(pinnedRoot, "PUBG MOBILE.lnk")));
+        }
 
         foreach (var (category, path) in paths)
         {
             var exists = Directory.Exists(path) || File.Exists(path);
             rows.Add(new InventoryRow(category, path, exists ? "Bulundu" : "Bulunamadı", ""));
+        }
+    }
+
+    private static IReadOnlyList<string> FindPubgShortcuts(
+        string roaming, string desktop, string programs, ICollection<string> errors)
+    {
+        var pinnedRoot = Path.Combine(
+            roaming, "Microsoft", "Internet Explorer", "Quick Launch",
+            "User Pinned", "ImplicitAppShortcuts");
+        var candidates = new List<string>();
+        AddMatchingShortcut(desktop, candidates, errors);
+        AddMatchingShortcut(programs, candidates, errors);
+        AddMatchingShortcut(pinnedRoot, candidates, errors, recursive: true);
+        return candidates.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    private static void AddMatchingShortcut(
+        string root, ICollection<string> paths, ICollection<string> errors, bool recursive = false)
+    {
+        if (!Directory.Exists(root))
+        {
+            return;
+        }
+
+        try
+        {
+            var option = recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
+            foreach (var path in Directory.EnumerateFiles(root, "*.lnk", option))
+            {
+                if (Path.GetFileNameWithoutExtension(path).Contains("PUBG", StringComparison.OrdinalIgnoreCase) &&
+                    File.Exists(path))
+                {
+                    paths.Add(Path.GetFullPath(path));
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            errors.Add($"{root}: {exception.Message}");
         }
     }
 
@@ -145,10 +213,78 @@ public sealed class GameLoopInventoryScanner
                 using var key = baseKey.OpenSubKey(subKey, writable: false);
                 rows.Add(new InventoryRow("Kayıt defteri", name, key is null ? "Bulunamadı" : "Bulundu", ""));
             }
+
             catch (Exception exception) when (exception is UnauthorizedAccessException or System.Security.SecurityException)
             {
                 rows.Add(new InventoryRow("Kayıt defteri", name, "Erişim hatası", exception.Message));
             }
+        }
+    }
+
+    private static void AddGameLoopGraphicsLibraries(ICollection<InventoryRow> rows)
+    {
+        var roots = new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)
+        }
+        .Where(static path => !string.IsNullOrWhiteSpace(path))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .SelectMany(static root => new[]
+        {
+            Path.Combine(root, "Tencent", "GameLoop", "Application"),
+            Path.Combine(root, "Tencent", "GameLoopData", "Component", "GameLoop")
+        });
+
+        foreach (var root in roots)
+        {
+            if (!Directory.Exists(root))
+            {
+                continue;
+            }
+
+            try
+            {
+                foreach (var directory in new[] { root }.Concat(Directory.EnumerateDirectories(root)))
+                {
+                    foreach (var library in new[] { "opengl32.dll", "vulkan-1.dll" })
+                    {
+                        var path = Path.Combine(directory, library);
+                        if (File.Exists(path))
+                        {
+                            rows.Add(new InventoryRow(
+                                "GameLoop grafik kitaplığı", path, "Bulundu",
+                                "Dosyanın bulunması seçili renderer veya aktif kullanımı kanıtlamaz."));
+                        }
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                rows.Add(new InventoryRow("GameLoop grafik kitaplığı", root, "Denetlenemedi", exception.Message));
+            }
+        }
+    }
+
+    private static void AddEmulatorResolutionEntries(ICollection<InventoryRow> rows)
+    {
+        const string keyPath = @"Software\Tencent\MobileGamePC";
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(keyPath, writable: false);
+            foreach (var name in new[] { "VMResWidth", "VMResHeight", "VMDPI" })
+            {
+                var value = key?.GetValue(name);
+                rows.Add(new InventoryRow(
+                    "GameLoop görüntü ayarı",
+                    $@"HKCU\{keyPath}\{name}",
+                    value is null ? "Ayarlanmamış" : "Bulundu",
+                    value?.ToString() ?? "GameLoop varsayılanı kullanılıyor."));
+            }
+        }
+        catch (Exception exception) when (exception is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            rows.Add(new InventoryRow("GameLoop görüntü ayarı", keyPath, "Denetlenemedi", exception.Message));
         }
     }
 

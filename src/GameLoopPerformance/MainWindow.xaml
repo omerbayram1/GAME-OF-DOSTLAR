@@ -165,6 +165,8 @@
                                      GroupName="Navigation" Tag="3" Click="NavigateButton_Click"/>
                         <RadioButton x:Name="ControlsNav" Content="⌨   Klavye ve fare" Style="{StaticResource NavButton}"
                                      GroupName="Navigation" Tag="4" Click="NavigateButton_Click"/>
+                        <RadioButton x:Name="FileScanNav" Content="▧   Oyun dosyası tarama" Style="{StaticResource NavButton}"
+                                     GroupName="Navigation" Tag="5" Click="NavigateButton_Click"/>
                     </StackPanel>
                 </DockPanel>
             </Border>
@@ -198,7 +200,7 @@
                                             </Grid>
                                         </Border>
                                         <TextBlock Text="PUBG Mobile Beta" FontSize="18" FontWeight="Bold" Margin="0,16,0,5"/>
-                                        <TextBlock Text="GameLoop'un PUBG Beta kısayolunu seç ve oyunu buradan aç."
+                                        <TextBlock Text="Bulunan PUBG Beta kısayolunu seç veya uygulamanın bulmasına izin ver; oyunu buradan başlat."
                                                    Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
                                         <TextBlock x:Name="GameShortcutStatusText" Text="Oyun kısayolu seçilmedi."
                                                    Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,10,0,0"/>
@@ -240,6 +242,43 @@
                                         <ComboBox x:Name="PowerPlanComboBox" DisplayMemberPath="Name" Margin="0,0,0,16"/>
                                         <TextBlock Text="Windows GPU tercihi" FontWeight="SemiBold" Margin="0,0,0,6"/>
                                         <ComboBox x:Name="GpuPreferenceComboBox" DisplayMemberPath="Name" Margin="0,0,0,16"/>
+                                        <TextBlock Text="GameLoop render çözünürlüğü" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                        <ComboBox x:Name="EmulatorResolutionComboBox" DisplayMemberPath="Name"
+                                                  SelectionChanged="EmulatorResolutionComboBox_SelectionChanged" Margin="0,0,0,6"/>
+                                        <UniformGrid Columns="3" Margin="0,4,0,6">
+                                            <StackPanel Margin="0,0,6,0">
+                                                <TextBlock Text="Genişlik" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4"/>
+                                                <TextBox x:Name="ResolutionWidthTextBox" Text="1920" Padding="8"/>
+                                            </StackPanel>
+                                            <StackPanel Margin="3,0">
+                                                <TextBlock Text="Yükseklik" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4"/>
+                                                <TextBox x:Name="ResolutionHeightTextBox" Text="1080" Padding="8"/>
+                                            </StackPanel>
+                                            <StackPanel Margin="6,0,0,0">
+                                                <TextBlock Text="DPI" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4"/>
+                                                <TextBox x:Name="ResolutionDpiTextBox" Text="320" Padding="8"/>
+                                            </StackPanel>
+                                        </UniformGrid>
+                                        <TextBlock x:Name="EmulatorResolutionStatusText" TextWrapping="Wrap"
+                                                   Foreground="{StaticResource MutedBrush}" Margin="0,0,0,14"/>
+                                        <CheckBox x:Name="NvidiaProfileCheckBox" IsChecked="True" Foreground="#FFF1EB"
+                                                  Margin="0,0,0,6">
+                                            <TextBlock Text="GameLoop NVIDIA uygulama profillerine aşağıdaki doku ve VSync seçimlerini uygula"
+                                                       TextWrapping="Wrap"/>
+                                        </CheckBox>
+                                        <UniformGrid Columns="2" Margin="0,0,0,8">
+                                            <StackPanel Margin="0,0,6,0">
+                                                <TextBlock Text="NVIDIA doku kalitesi" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4"/>
+                                                <ComboBox x:Name="NvidiaTextureQualityComboBox" DisplayMemberPath="Name"/>
+                                            </StackPanel>
+                                            <StackPanel Margin="6,0,0,0">
+                                                <TextBlock Text="NVIDIA VSync" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4"/>
+                                                <ComboBox x:Name="NvidiaVSyncComboBox" DisplayMemberPath="Name"/>
+                                            </StackPanel>
+                                        </UniformGrid>
+                                        <TextBlock x:Name="NvidiaProfileStatusText"
+                                                   Text="Yalnızca mevcut GameLoop.exe, GameLoopVm.exe ve GLABoxHeadless.exe NVIDIA profilleri değiştirilir; yedeklenir ve kapatınca geri alınır."
+                                                   Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
                                         <TextBlock Text="GameLoop başlatıcısı" FontWeight="SemiBold" Margin="0,0,0,6"/>
                                         <ComboBox x:Name="LaunchPathComboBox" Margin="0,0,0,18"/>
                                         <CheckBox x:Name="HighPriorityCheckBox" IsChecked="True" Foreground="#FFF1EB" Margin="0,0,0,8"
@@ -267,7 +306,7 @@
                                     <Border Background="#381515" BorderBrush="#79372C" BorderThickness="1" CornerRadius="9" Padding="18" Margin="0,0,8,0">
                                         <StackPanel>
                                             <TextBlock Text="Render çözünürlüğü" FontWeight="SemiBold" FontSize="16"/>
-                                            <TextBlock Text="720p  •  1080p  •  2K  •  4K" Margin="0,12,0,8"/>
+                                            <TextBlock Text="Çalışan seçim: üstteki GameLoop çözünürlük ayarı." Margin="0,12,0,8"/>
                                             <TextBlock Text="iPad görünümü / en-boy oranı" FontWeight="SemiBold" Margin="0,8,0,4"/>
                                             <TextBlock Text="Örnek: 1920 × 1440. Cihaz kimliği değiştirilmez."
                                                        TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}"/>
@@ -277,8 +316,8 @@
                                         <StackPanel>
                                             <TextBlock Text="Render ayrıntıları" FontWeight="SemiBold" FontSize="16"/>
                                             <TextBlock Text="Akıcı  •  Dengeli  •  HD" Margin="0,12,0,8"/>
-                                            <TextBlock Text="GameLoop FPS sınırı" FontWeight="SemiBold" Margin="0,8,0,4"/>
-                                            <TextBlock Text="Örnek: 240 FPS. Kullanılabilir değerler GameLoop sürümüne bağlıdır."
+                                            <TextBlock Text="FPS ve detay ayarı" FontWeight="SemiBold" Margin="0,8,0,4"/>
+                                            <TextBlock Text="GameLoop FPS sınırı ve Akıcı / Dengeli / HD kalite bu sürümde uygulanmıyor; GameLoop kendi sürümünün desteklediği değerleri belirler."
                                                        TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}"/>
                                         </StackPanel>
                                     </Border>
@@ -287,11 +326,11 @@
                                     <StackPanel>
                                         <TextBlock Text="PUBG Mobile ön ayarları" FontWeight="SemiBold" FontSize="16"/>
                                         <TextBlock Text="Maç grafikleri  •  Maç FPS  •  Lobi grafikleri  •  Lobi FPS" TextWrapping="Wrap" Margin="0,12,0,8"/>
-                                        <TextBlock Text="Örnek seçenekler: Akıcı, Ultra HDR ve Ultra Ekstrem. Bu değerler kayıtlı veya uygulanmış olarak gösterilmez."
+                                        <TextBlock Text="Maç/lobi kalite ve FPS ayarları PUBG'nin Active.sav oyun kaydında tutulur. Dosya biçimi ve Beta sürümündeki değer eşlemesi doğrulanmadan değiştirilmez."
                                                    TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}"/>
                                     </StackPanel>
                                 </Border>
-                                <TextBlock Text="Başlatma, seçilen Windows ayarlarını uygular; uygulama kapanırken önceki değerler geri yüklenir. FPS ve sıcaklık ölçümü henüz desteklenmiyor."
+                                <TextBlock Text="Başlatma, seçilen Windows ve GameLoop çözünürlük isteğini uygular; uygulama kapanırken önceki kayıt defteri değerleri geri yüklenir. GameLoop desteklemiyorsa görüntü ayarı etkisiz kalabilir. FPS ve sıcaklık ölçümü henüz desteklenmiyor."
                                            Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,16,0,0"/>
                                 <Border Background="#381515" BorderBrush="#79372C" BorderThickness="1" CornerRadius="9" Padding="22" Margin="0,20,0,0">
                                     <StackPanel>
@@ -301,6 +340,8 @@
                                                    TextWrapping="Wrap" Margin="0,0,0,8"/>
                                         <TextBlock Text="Bu uygulama işleme modunu okuyamaz, değiştiremez veya seçilen modda başlamayı garanti edemez. Vulkan/OpenGL dosyalarını yalnızca resmi ekran kartı sürücüsünden yükle."
                                                    Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="NVIDIA profilindeki doku kalitesi ve VSync ayarları GameLoop'a özgü profillere kaydedilir. 'Present layered' bir NVIDIA DRS ayarı değildir; Vulkan katmanı veya DLL oyuna enjekte edilmez."
+                                                   Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,10,0,0"/>
                                     </StackPanel>
                                 </Border>
                                 <Border Background="#381515" BorderBrush="#79372C" BorderThickness="1" CornerRadius="9" Padding="22" Margin="0,16,0,0">
@@ -370,6 +411,45 @@
                                            Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,10,0,0"/>
                             </StackPanel>
                         </ScrollViewer>
+                    </TabItem>
+                    <TabItem Header="Oyun dosyası tarama">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="GameLoop oyun dosyaları" FontSize="28" FontWeight="Bold"/>
+                            <TextBlock Grid.Row="1"
+                                       Text="İlk açılışta otomatik taranır. GameLoop kurulum, kullanıcı verisi ve geçici klasörleri salt okunur incelenir; ayar/kayıt içerikleri açılmaz, yalnızca GameLoop çalıştırılabilir dosyalarının sürüm kaynağı okunur. Hiçbir tarama bilgisi ağ üzerinden gönderilmez. Ortak Tencent beacon/androws telemetrisi korunur."
+                                       TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,12"/>
+                            <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,10">
+                                <Button x:Name="ScanGameFilesButton" Content="Tüm GameLoop klasörlerini tara"
+                                        Click="ScanGameFilesButton_Click" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0"/>
+                                <Button x:Name="CancelGameFileScanButton" Content="Taramayı iptal et"
+                                        Click="CancelGameFileScanButton_Click" IsEnabled="False" Margin="0,0,8,0"/>
+                                <Button x:Name="ExportGameFileScanButton" Content="Raporu JSON olarak kaydet"
+                                        Click="ExportGameFileScanButton_Click" IsEnabled="False"/>
+                            </StackPanel>
+                            <StackPanel Grid.Row="3" Margin="0,0,0,10">
+                                <TextBlock x:Name="GameFileScanSummaryText" Text="Oyun dosyası taraması bekleniyor."
+                                           TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,6"/>
+                                <TextBlock x:Name="GameFileScanRootSummaryText" TextWrapping="Wrap"
+                                           Foreground="{StaticResource MutedBrush}"/>
+                            </StackPanel>
+                            <DataGrid x:Name="GameFileScanGrid" Grid.Row="4" AlternationCount="2">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Tür" Binding="{Binding Category}" Width="170"/>
+                                    <DataGridTextColumn Header="GameLoop klasörü" Binding="{Binding RootLabel}" Width="190"/>
+                                    <DataGridTextColumn Header="Göreli yol" Binding="{Binding RelativePath}" Width="2*"/>
+                                    <DataGridTextColumn Header="Boyut" Binding="{Binding Bytes, StringFormat={}{0:N0} B}" Width="120"/>
+                                    <DataGridTextColumn Header="Son değişiklik (UTC)" Binding="{Binding LastWriteTimeUtc, StringFormat={}{0:yyyy-MM-dd HH:mm:ss}}" Width="180"/>
+                                    <DataGridTextColumn Header="Sürüm" Binding="{Binding ProductVersion}" Width="130"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
                     </TabItem>
                 </TabControl>
 
