@@ -14,7 +14,8 @@ public sealed record LaunchProfile(
     int NvidiaVSync,
     bool HighPriority,
     string? LaunchPath,
-    string? ShortcutPath);
+    string? ShortcutPath,
+    int? GameLoopProcessorCount = null);
 
 public sealed class LaunchProfileStore
 {
@@ -46,7 +47,8 @@ public sealed class LaunchProfileStore
                 !string.IsNullOrWhiteSpace(profile.Name) &&
                 profile.ResolutionWidth is >= 640 and <= 7680 &&
                 profile.ResolutionHeight is >= 480 and <= 4320 &&
-                profile.ResolutionDpi is >= 100 and <= 1000)
+                profile.ResolutionDpi is >= 100 and <= 1000 &&
+                (profile.GameLoopProcessorCount is null or >= 1 and <= 64))
             .ToList() ?? [];
     }
 

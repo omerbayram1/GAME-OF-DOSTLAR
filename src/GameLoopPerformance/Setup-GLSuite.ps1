@@ -1,12 +1,32 @@
+param(
+    [switch]$ValidateOnly
+)
+
 $ErrorActionPreference = "Stop"
 $SourceDirectory = Join-Path $PSScriptRoot "GLSuite"
+$UploadDirectory = Join-Path $PSScriptRoot "GLSuiteUpload"
 $TargetDirectory = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)) "GL Performance Suite"
-$RequiredFiles = @(
+$DependencyManifests = @(
+    "GLPerfomanceSuite.deps.json",
+    "GLPerfomanceSuite.Guard.deps.json",
+    "GLPerfomanceSuite.FrameGen.deps.json",
+    "GLSuite.Scaler.deps.json",
+    "GLSuite.OpenGLHost.deps.json"
+)
+$EntryPointFiles = @(
+    "GLPerfomanceSuite.exe",
+    "GLPerfomanceSuite.runtimeconfig.json",
+    "GLSuite.Scaler.exe",
+    "GLSuite.Scaler.runtimeconfig.json",
+    "PresentMon.exe",
+    "PawnIO_setup.exe",
+    "PresentMon.LICENSE.txt",
+    "HardwareSensors.NOTICE.txt",
+    "LibreHardwareMonitor.LICENSE.txt",
+    "LibreHardwareMonitor.NOTICES.txt",
     "GLSuite.Scaler.dll",
     "GLSuite.Scaler.deps.json",
     "GLSuite.integrity",
-    "GLPerfomanceSuite.Core.dll",
-    "GLPerfomanceSuite.Contracts.dll",
     "GLSuite.OpenGL.x86.dll",
     "GLSuite.OpenGLHost.dll",
     "GLSuite.OpenGLHost.deps.json",
@@ -18,31 +38,94 @@ $RequiredFiles = @(
     "GLPerfomanceSuite.FrameGen.dll",
     "GLPerfomanceSuite.FrameGen.exe",
     "GLPerfomanceSuite.FrameGen.deps.json",
-    "GLPerfomanceSuite.FrameGen.runtimeconfig.json",
-    "GLPerfomanceSuite.runtimeconfig.json",
-    "Microsoft.Windows.SDK.NET.dll",
-    "WinRT.Runtime.dll",
-    "BlackSharp.Core.dll",
-    "DiskInfoToolkit.dll",
-    "HidSharp.dll",
-    "LibreHardwareMonitorLib.dll",
-    "Mono.Posix.NETStandard.dll",
-    "MonoPosixHelper.dll",
-    "libMonoPosixHelper.dll",
-    "RAMSPDToolkit-NDD.dll",
-    "System.CodeDom.dll",
-    "System.IO.Ports.dll",
-    "System.Management.dll",
-    "SharpGen.Runtime.dll",
-    "SharpGen.Runtime.COM.dll",
-    "Vortice.D3DCompiler.dll",
-    "Vortice.Direct2D1.dll",
-    "Vortice.Direct3D11.dll",
-    "Vortice.DirectComposition.dll",
-    "Vortice.DirectX.dll",
-    "Vortice.DXGI.dll",
-    "Vortice.Mathematics.dll"
+    "GLPerfomanceSuite.FrameGen.runtimeconfig.json"
 )
+
+function Resolve-PackageFile {
+    param([Parameter(Mandatory = $true)][string]$FileName)
+
+    foreach ($directory in @($UploadDirectory, $SourceDirectory, $PSScriptRoot)) {
+        $candidate = Join-Path $directory $FileName
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            return $candidate
+        }
+    }
+
+    return $null
+}
+
+$requiredFiles = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+$runtimeFiles = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($file in $EntryPointFiles) {
+    $requiredFiles.Add($file) | Out-Null
+}
+
+foreach ($manifest in $DependencyManifests) {
+    $manifestPath = Resolve-PackageFile $manifest
+    if ($null -eq $manifestPath) {
+        throw "Eksik GLSuite bağımlılık manifesti: $manifest"
+    }
+
+    $dependencyData = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $targetName = $dependencyData.runtimeTarget.name
+    $target = $dependencyData.targets.$targetName
+    if ($null -eq $target) {
+        throw "GLSuite bağımlılık hedefi bulunamadı: $manifest ($targetName)"
+    }
+
+    foreach ($package in $target.PSObject.Properties) {
+        $isRuntimePackage = $package.Name.StartsWith("runtimepack.")
+        foreach ($assetType in @("runtime", "native", "runtimeTargets")) {
+            $assetList = $package.Value.$assetType
+            if ($null -eq $assetList) {
+                continue
+            }
+
+            foreach ($asset in $assetList.PSObject.Properties) {
+                if ($assetType -eq "runtimeTargets" -and
+                    $asset.Value.assetType -notin @("runtime", "native")) {
+                    continue
+                }
+
+                $name = [IO.Path]::GetFileName($asset.Name)
+                if ([string]::IsNullOrWhiteSpace($name) -or $name -eq "_._") {
+                    continue
+                }
+
+                # Diagnostic DACs from the supplied .NET 10.0.15 runtime are not needed to run GLSuite.
+                if ($name -like "mscordaccore*.dll") {
+                    continue
+                }
+
+                if ($isRuntimePackage) {
+                    $runtimeFiles.Add($name) | Out-Null
+                }
+                else {
+                    $requiredFiles.Add($name) | Out-Null
+                }
+            }
+        }
+    }
+}
+
+$RequiredFiles = @($requiredFiles | Sort-Object)
+$RuntimeFiles = @($runtimeFiles | Sort-Object)
+foreach ($file in $RequiredFiles) {
+    if ($null -eq (Resolve-PackageFile $file)) {
+        throw "Eksik paket dosyası: $file"
+    }
+}
+
+foreach ($runtimeFile in $RuntimeFiles) {
+    if ($null -eq (Resolve-PackageFile $runtimeFile)) {
+        throw "Self-contained .NET runtime dosyası eksik: $runtimeFile"
+    }
+}
+
+if ($ValidateOnly) {
+    Write-Host "GLSuite paketi doğrulandı: $($RequiredFiles.Count) bağımlılık dosyası, $($RuntimeFiles.Count) runtime dosyası."
+    return
+}
 
 Write-Host "GLSuite kurulumu hazırlanıyor..."
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -54,68 +137,14 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     exit $process.ExitCode
 }
 
-foreach ($file in $RequiredFiles) {
-    $path = Join-Path $SourceDirectory $file
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-        throw "Eksik paket dosyası: $file"
-    }
-}
-
-$runtimeFiles = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-foreach ($manifest in @(
-    "GLPerfomanceSuite.Guard.deps.json",
-    "GLPerfomanceSuite.FrameGen.deps.json",
-    "GLSuite.Scaler.deps.json",
-    "GLSuite.OpenGLHost.deps.json"
-)) {
-    $manifestPath = Join-Path $SourceDirectory $manifest
-    $dependencyData = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-    $targetName = $dependencyData.runtimeTarget.name
-    $runtimePackages = $dependencyData.targets.$targetName.PSObject.Properties |
-        Where-Object { $_.Name.StartsWith("runtimepack.") }
-    foreach ($package in $runtimePackages) {
-        foreach ($assetType in @("runtime", "native")) {
-            $assetList = $package.Value.$assetType
-            if ($null -eq $assetList) {
-                continue
-            }
-
-            foreach ($asset in $assetList.PSObject.Properties) {
-                $name = [IO.Path]::GetFileName($asset.Name)
-                if ([string]::IsNullOrWhiteSpace($name)) {
-                    continue
-                }
-
-                # The supplied .NET 10.0.15 runtime pack is vulnerable; its diagnostic DAC is not needed to run GLSuite.
-                if ($name -like "mscordaccore_amd64_amd64_*.dll") {
-                    continue
-                }
-
-                $runtimeFiles.Add($name) | Out-Null
-            }
-        }
-    }
-}
-
-foreach ($runtimeFile in $runtimeFiles) {
-    $runtimeSource = Join-Path $PSScriptRoot $runtimeFile
-    if (-not (Test-Path -LiteralPath $runtimeSource -PathType Leaf)) {
-        $runtimeSource = Join-Path $SourceDirectory $runtimeFile
-    }
-
-    if (-not (Test-Path -LiteralPath $runtimeSource -PathType Leaf)) {
-        throw "Self-contained .NET runtime dosyası eksik: $runtimeFile"
-    }
-}
-
 New-Item -ItemType Directory -Force -Path $TargetDirectory | Out-Null
 $targetItem = Get-Item -LiteralPath $TargetDirectory -Force
 if (($targetItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-    throw "Guard kurulum klasörü bağlantı/junction olamaz: $TargetDirectory"
+    throw "GLSuite kurulum klasörü bağlantı/junction olamaz: $TargetDirectory"
 }
 
 foreach ($file in $RequiredFiles) {
-    $sourcePath = Join-Path $SourceDirectory $file
+    $sourcePath = Resolve-PackageFile $file
     $destinationPath = Join-Path $TargetDirectory $file
     if (-not [string]::Equals(
             [IO.Path]::GetFullPath($sourcePath),
@@ -125,16 +154,12 @@ foreach ($file in $RequiredFiles) {
     }
 }
 
-foreach ($runtimeFile in $runtimeFiles) {
-    $runtimeSource = Join-Path $PSScriptRoot $runtimeFile
-    if (-not (Test-Path -LiteralPath $runtimeSource -PathType Leaf)) {
-        $runtimeSource = Join-Path $SourceDirectory $runtimeFile
-    }
-
+foreach ($runtimeFile in $RuntimeFiles) {
+    $runtimeSource = Resolve-PackageFile $runtimeFile
     Copy-Item -LiteralPath $runtimeSource -Destination (Join-Path $TargetDirectory $runtimeFile) -Force
 }
 
-$guardStatus = "GLSuite runtime bağımlılıkları kuruldu; eski .NET 10.0.15 tanılama DAC dosyası güvenlik nedeniyle atlandı. Windows çalışma doğrulaması yapılmadı."
+$guardStatus = "GLSuite runtime bağımlılıkları kuruldu; .NET tanılama DAC dosyaları güvenlik nedeniyle atlandı. Windows çalışma doğrulaması yapılmadı."
 $state = [ordered]@{
     InstalledAtUtc = [DateTime]::UtcNow.ToString("o")
     InstallDirectory = $TargetDirectory
@@ -143,7 +168,7 @@ $state = [ordered]@{
     GuardFilesInstalled = $true
     GuardExecutionValidated = $false
     GuardStatus = $guardStatus
-    RuntimeFilesInstalled = $runtimeFiles.Count
+    RuntimeFilesInstalled = $RuntimeFiles.Count
 }
 $state | ConvertTo-Json -Depth 4 |
     Set-Content -LiteralPath (Join-Path $TargetDirectory "GLSuite-installation-state.json") -Encoding utf8

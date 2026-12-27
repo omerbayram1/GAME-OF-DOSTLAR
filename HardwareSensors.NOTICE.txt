@@ -1,0 +1,16 @@
+CPU temperature support
+
+LibreHardwareMonitorLib 0.9.6, unmodified, licensed under MPL-2.0.
+Source: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6
+License: LibreHardwareMonitor.LICENSE.txt
+Additional notices: LibreHardwareMonitor.NOTICES.txt
+
+PawnIO official signed installer 2.2.0.0, unmodified.
+Website: https://pawnio.eu/
+Distribution: https://github.com/namazso/PawnIO.Setup/releases
+Source: https://github.com/namazso/PawnIO
+SHA-256: 1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032
+
+The driver is installed only when the user selects Install CPU sensor driver in
+Display & Graphics > Overlay. Windows administrator approval may be required.
+The app reads CPU sensors without requiring a separate hardware-monitor app.

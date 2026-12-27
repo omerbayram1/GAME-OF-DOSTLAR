@@ -16,6 +16,7 @@ public partial class MainWindow : Window
     private readonly WindowsPerformanceMonitor _performanceMonitor = new();
     private readonly UpdateService _updateService = new();
     private readonly GraphicsProcessPriorityService _priorityService = new();
+    private readonly GameLoopAffinityService _affinityService = new();
     private readonly GameFileScanService _gameFileScanService = new();
     private readonly LaunchProfileStore _launchProfileStore = LaunchProfileStore.CreateDefault();
     private readonly PerformanceHistoryStore _performanceHistoryStore = PerformanceHistoryStore.CreateDefault();
@@ -34,6 +35,8 @@ public partial class MainWindow : Window
     private static readonly JsonSerializerOptions GameFileScanJsonOptions = new() { WriteIndented = true };
     private Task<string>? _priorityTask;
     private IReadOnlyCollection<string> _priorityExecutables = [];
+    private int? _monitoredProcessorCount;
+    private bool _monitoredHighPriority;
     private bool _priorityMonitoring;
     private string? _gameShortcutPath;
     private bool _allowClose;
@@ -60,6 +63,12 @@ public partial class MainWindow : Window
         NvidiaTextureQualityComboBox.SelectedItem = NvidiaProfileService.TextureQualityOptions[0];
         NvidiaVSyncComboBox.ItemsSource = NvidiaProfileService.VSyncOptions;
         NvidiaVSyncComboBox.SelectedItem = NvidiaProfileService.VSyncOptions[0];
+        ProcessorCountComboBox.ItemsSource = Enumerable.Range(1, 64)
+            .Select(static count => new ProcessorCountOption(
+                $"{count} mantıksal işlemci", count))
+            .Prepend(new ProcessorCountOption("Windows varsayılanı", null))
+            .ToArray();
+        ProcessorCountComboBox.SelectedIndex = 0;
         GpuPreferenceComboBox.SelectedItem =
             GpuPreferenceOption.Available.First(static option => option.Value == 2);
         RecordingQualityComboBox.ItemsSource = ScreenRecordingService.Qualities;
@@ -402,7 +411,7 @@ public partial class MainWindow : Window
         var verticalSync = NvidiaVSyncComboBox.SelectedItem as NvidiaProfileOption;
 
         if (MessageBox.Show(
-                $"\"{plan.Name}\" güç planı, Windows Oyun Modu ve \"{gpuPreference.Name}\" GPU tercihi {executables.Count} GameLoop .exe dosyası için uygulanacak. {(NvidiaProfileCheckBox.IsChecked == true ? $"{nvidiaExecutables.Length} GameLoop NVIDIA uygulamasının sürücü profiline doku: {textureQuality!.Name}, VSync: {verticalSync!.Name} yazılacak." : "")} {(directGame ? "Seçilen oyun kısayolu açılacak; GameLoop altyapısı ve gerekirse penceresi çalışacaktır." : "GameLoop başlatılacak.")}{(HighPriorityCheckBox.IsChecked == true ? " OpenGL/Vulkan DLL kullanan işlemler yüksek öncelik için izlenecek." : "")} Uygulamayı kapatınca önceki ayarlar geri yüklenecek.\n\nDevam edilsin mi?",
+                $"\"{plan.Name}\" güç planı, Windows Oyun Modu ve \"{gpuPreference.Name}\" GPU tercihi {executables.Count} GameLoop .exe dosyası için uygulanacak. {(NvidiaProfileCheckBox.IsChecked == true ? $"{nvidiaExecutables.Length} GameLoop NVIDIA uygulamasının sürücü profiline doku: {textureQuality!.Name}, VSync: {verticalSync!.Name} yazılacak." : "")} {(directGame ? "Seçilen oyun kısayolu açılacak; GameLoop altyapısı ve gerekirse penceresi çalışacaktır." : "GameLoop başlatılacak.")}{(HighPriorityCheckBox.IsChecked == true ? " OpenGL/Vulkan DLL kullanan işlemler yüksek öncelik için izlenecek." : "")}{(ProcessorCountComboBox.SelectedItem is ProcessorCountOption { Count: int processorCount } ? $" GameLoop işlemleri {processorCount} mantıksal işlemciyle sınırlandırılacak." : "")} Uygulamayı kapatınca önceki ayarlar geri yüklenecek.\n\nDevam edilsin mi?",
                 "PUBG Mobile Beta için başlat",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question) != MessageBoxResult.Yes)
@@ -451,7 +460,8 @@ public partial class MainWindow : Window
             }
 
             process?.Dispose();
-            if (HighPriorityCheckBox.IsChecked == true)
+            if (HighPriorityCheckBox.IsChecked == true ||
+                ProcessorCountComboBox.SelectedItem is ProcessorCountOption { Count: not null })
             {
                 StartPriorityMonitoring(executables);
             }
@@ -661,7 +671,7 @@ public partial class MainWindow : Window
         }
 
         if (MessageBox.Show(
-                "İşlem önceliği izleme durdurulacak; önceki işlem öncelikleri, güç planı, Windows Oyun Modu ve GPU tercihleri geri yüklenecek. Devam edilsin mi?",
+                "İşlem önceliği ve işlemci ataması izleme durdurulacak; önceki işlem ayarları, güç planı, Windows Oyun Modu ve GPU tercihleri geri yüklenecek. Devam edilsin mi?",
                 "Değişiklikleri geri al",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning) != MessageBoxResult.Yes)
@@ -677,7 +687,7 @@ public partial class MainWindow : Window
             await LoadPowerPlansAsync();
             InventoryGrid.ItemsSource = await Task.Run(_inventoryScanner.Scan);
             _recoveryBlocked = false;
-            StatusText.Text = "Kaydedilen işlem öncelikleri ve Windows ayarları geri yüklendi.";
+            StatusText.Text = "Kaydedilen işlemci/öncelik ve Windows ayarları geri yüklendi.";
         }
         catch (Exception exception)
         {
@@ -692,7 +702,9 @@ public partial class MainWindow : Window
     }
 
     private bool HasPendingSettings =>
-        _optimizationService.HasPendingChanges || _priorityService.HasPendingChanges;
+        _optimizationService.HasPendingChanges ||
+        _priorityService.HasPendingChanges ||
+        _affinityService.HasPendingChanges;
 
     private void StartPriorityButton_Click(object sender, RoutedEventArgs e)
     {
@@ -711,6 +723,13 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("İzlenecek GameLoop çalıştırılabilir dosyası bulunamadı.");
             }
 
+            if (HighPriorityCheckBox.IsChecked != true &&
+                ProcessorCountComboBox.SelectedItem is not ProcessorCountOption { Count: not null })
+            {
+                throw new InvalidOperationException(
+                    "Önce yüksek öncelik izlemeyi veya mantıksal işlemci sayısı seçimini etkinleştir.");
+            }
+
             StartPriorityMonitoring(executables);
         }
         catch (Exception exception)
@@ -722,12 +741,16 @@ public partial class MainWindow : Window
     private void StartPriorityMonitoring(IReadOnlyCollection<string> executables)
     {
         _priorityExecutables = executables;
+        _monitoredProcessorCount =
+            (ProcessorCountComboBox.SelectedItem as ProcessorCountOption)?.Count;
+        _monitoredHighPriority = HighPriorityCheckBox.IsChecked == true;
         _priorityMonitoring = true;
         _priorityTimer.Start();
         StartPriorityButton.IsEnabled = false;
         HighPriorityCheckBox.IsEnabled = false;
+        ProcessorCountComboBox.IsEnabled = false;
         RestoreSettingsButton.IsEnabled = true;
-        PriorityStatusText.Text = "OpenGL/Vulkan kullanan GameLoop işlemleri aranıyor...";
+        PriorityStatusText.Text = "Seçilen GameLoop işlem ayarları aranıyor...";
         _ = ScanProcessPriorityAsync();
     }
 
@@ -738,7 +761,24 @@ public partial class MainWindow : Window
             return;
         }
 
-        var task = Task.Run(() => _priorityService.Apply(_priorityExecutables));
+        var executables = _priorityExecutables;
+        var processorCount = _monitoredProcessorCount;
+        var applyHighPriority = _monitoredHighPriority;
+        var task = Task.Run(() =>
+        {
+            var results = new List<string>();
+            if (applyHighPriority)
+            {
+                results.Add(_priorityService.Apply(executables));
+            }
+
+            if (processorCount is int count)
+            {
+                results.Add(_affinityService.Apply(count, executables));
+            }
+
+            return string.Join(Environment.NewLine, results);
+        });
         _priorityTask = task;
         try
         {
@@ -754,7 +794,7 @@ public partial class MainWindow : Window
             _priorityTimer.Stop();
             _priorityMonitoring = false;
             _recoveryBlocked = HasPendingSettings;
-            PriorityStatusText.Text = $"İşlem önceliği izleme durduruldu: {exception.Message}";
+            PriorityStatusText.Text = $"GameLoop işlem ayarı izleme durduruldu: {exception.Message}";
             SetBusy(_isBusy);
         }
         finally
@@ -770,6 +810,8 @@ public partial class MainWindow : Window
     {
         _priorityMonitoring = false;
         _priorityTimer.Stop();
+        _monitoredProcessorCount = null;
+        _monitoredHighPriority = false;
         if (_priorityTask is { } task)
         {
             try
@@ -786,6 +828,15 @@ public partial class MainWindow : Window
         try
         {
             _priorityService.Restore();
+        }
+        catch (Exception exception)
+        {
+            errors.Add(exception);
+        }
+
+        try
+        {
+            _affinityService.Restore();
         }
         catch (Exception exception)
         {
@@ -809,7 +860,7 @@ public partial class MainWindow : Window
             throw new AggregateException("Bazı ayarlar geri yüklenemedi.", errors);
         }
 
-        PriorityStatusText.Text = "İşlem önceliği izlenmiyor.";
+        PriorityStatusText.Text = "GameLoop işlem ayarları izlenmiyor.";
     }
 
     private async void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
@@ -1153,7 +1204,8 @@ public partial class MainWindow : Window
                 unchecked((int)vsync.Value),
                 HighPriorityCheckBox.IsChecked == true,
                 LaunchPathComboBox.SelectedItem as string,
-                _gameShortcutPath);
+                _gameShortcutPath,
+                (ProcessorCountComboBox.SelectedItem as ProcessorCountOption)?.Count);
 
             var updated = _launchProfiles
                 .Where(existing => !string.Equals(existing.Name, name, StringComparison.OrdinalIgnoreCase))
@@ -1217,6 +1269,12 @@ public partial class MainWindow : Window
         NvidiaVSyncComboBox.SelectedItem = NvidiaProfileService.VSyncOptions
             .FirstOrDefault(option => unchecked((int)option.Value) == profile.NvidiaVSync);
         HighPriorityCheckBox.IsChecked = profile.HighPriority;
+        ProcessorCountComboBox.SelectedItem = ProcessorCountComboBox.Items
+            .OfType<ProcessorCountOption>()
+            .FirstOrDefault(option => option.Count == profile.GameLoopProcessorCount)
+            ?? ProcessorCountComboBox.Items
+                .OfType<ProcessorCountOption>()
+                .First();
         if (!string.IsNullOrWhiteSpace(profile.LaunchPath) && LaunchPathComboBox.ItemsSource is IReadOnlyList<string>)
         {
             LaunchPathComboBox.SelectedItem = profile.LaunchPath;
@@ -1233,7 +1291,8 @@ public partial class MainWindow : Window
         LaunchProfilePreviewText.Text =
             $"{profile.Name}: {profile.ResolutionWidth} x {profile.ResolutionHeight} · {profile.ResolutionDpi} DPI · " +
             $"GPU {profile.GpuPreference} · NVIDIA {(profile.NvidiaEnabled ? "açık" : "kapalı")} · " +
-            $"yüksek öncelik {(profile.HighPriority ? "açık" : "kapalı")}";
+            $"yüksek öncelik {(profile.HighPriority ? "açık" : "kapalı")} · " +
+            $"işlemci {(profile.GameLoopProcessorCount is int count ? count.ToString() : "Windows varsayılanı")}";
     }
 
     private void LoadAppearance()
@@ -1412,6 +1471,36 @@ public partial class MainWindow : Window
         catch (Exception exception)
         {
             ShowError("GLSuite kurulumu başlatılamadı.", exception);
+        }
+    }
+
+    private void LaunchGlSuiteButton_Click(object sender, RoutedEventArgs e)
+    {
+        var installDirectory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            "GL Performance Suite");
+        var executablePath = Path.Combine(installDirectory, "GLPerfomanceSuite.exe");
+        if (!File.Exists(executablePath))
+        {
+            ShowError(
+                "GL Performance Suite kurulu değil; önce GLSuite bileşenlerini kur.",
+                new FileNotFoundException("GLPerfomanceSuite.exe kurulum klasöründe yok.", executablePath));
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = executablePath,
+                WorkingDirectory = installDirectory,
+                UseShellExecute = true
+            })?.Dispose();
+            StatusText.Text = "GL Performance Suite başlatıldı.";
+        }
+        catch (Exception exception)
+        {
+            ShowError("GL Performance Suite başlatılamadı.", exception);
         }
     }
 
@@ -1616,6 +1705,7 @@ public partial class MainWindow : Window
         RestoreSettingsButton.IsEnabled = !isBusy && (HasPendingSettings || _priorityMonitoring);
         StartPriorityButton.IsEnabled = !isBusy && !_recoveryBlocked && !_priorityMonitoring;
         HighPriorityCheckBox.IsEnabled = !isBusy && !_priorityMonitoring;
+        ProcessorCountComboBox.IsEnabled = !isBusy && !_priorityMonitoring;
         PowerPlanComboBox.IsEnabled = !isBusy;
         GpuPreferenceComboBox.IsEnabled = !isBusy;
         LaunchPathComboBox.IsEnabled = !isBusy;
@@ -1649,3 +1739,5 @@ public partial class MainWindow : Window
             MessageBoxImage.Error);
     }
 }
+
+internal sealed record ProcessorCountOption(string Name, int? Count);

@@ -16,6 +16,17 @@ Directory.CreateDirectory(Path.Combine(scanRoot, "nested"));
 
 try
 {
+    Assert(ProcessorAffinityMask.Select(3, 0b10101010) == 0b00101010,
+        "Processor selection should keep the requested number of available logical processors.");
+    Assert(ProcessorAffinityMask.Select(1, 1UL << 63) == 1UL << 63,
+        "Processor selection should support the highest affinity-mask bit.");
+    AssertThrows<InvalidOperationException>(
+        () => ProcessorAffinityMask.Select(3, 0b11),
+        "Processor selection must reject counts larger than the available mask.");
+    AssertThrows<ArgumentOutOfRangeException>(
+        () => ProcessorAffinityMask.Select(0, ulong.MaxValue),
+        "Processor selection must reject a zero processor count.");
+
     var drsSettingType = typeof(NvidiaProfileService).GetNestedType("DrsSetting", BindingFlags.NonPublic)!;
     Assert(Marshal.SizeOf(drsSettingType) == 12320 &&
            Marshal.OffsetOf(drsSettingType, "SettingId").ToInt32() == 4100 &&
@@ -205,10 +216,37 @@ try
         unchecked((int)0x60925292),
         true,
         @"C:\Tencent\GameLoop\GameLoop.exe",
-        null);
+        null,
+        4);
     profileStore.Save([profile]);
-    Assert(profileStore.Load().Count == 1 && profileStore.Load()[0].Name == "PUBG Dengeli",
-        "Named launch profiles should persist and reload.");
+    Assert(profileStore.Load().Count == 1 &&
+           profileStore.Load()[0].Name == "PUBG Dengeli" &&
+           profileStore.Load()[0].GameLoopProcessorCount == 4,
+        "Named launch profiles should persist and reload processor selection.");
+    await File.WriteAllTextAsync(profileState,
+        """
+        [{
+          "Name":"Older profile",
+          "PowerPlanId":"8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c",
+          "GpuPreference":2,
+          "ResolutionWidth":1920,
+          "ResolutionHeight":1080,
+          "ResolutionDpi":320,
+          "NvidiaEnabled":false,
+          "NvidiaTextureQuality":0,
+          "NvidiaVSync":0,
+          "HighPriority":false,
+          "LaunchPath":null,
+          "ShortcutPath":null
+        }]
+        """);
+    Assert(profileStore.Load().Count == 1 &&
+           profileStore.Load()[0].GameLoopProcessorCount is null,
+        "Older launch profiles without processor selection should remain compatible.");
+    await File.WriteAllTextAsync(profileState, System.Text.Json.JsonSerializer.Serialize(
+        new[] { profile with { GameLoopProcessorCount = 65 } }));
+    Assert(profileStore.Load().Count == 0,
+        "Launch profiles with an invalid processor count should be rejected.");
 
     var historyState = Path.Combine(temporaryRoot, "performance-history.json");
     var historyStore = new PerformanceHistoryStore(historyState, maximumPoints: 2);
@@ -219,7 +257,7 @@ try
            historyStore.Load()[1].CpuPercent == 37.5,
         "Performance history should remain bounded and retain the newest samples.");
 
-    Console.WriteLine("All backup, cleanup, update, profiles, history, process recovery, file-scan privacy, and NVIDIA DRS layout tests passed.");
+    Console.WriteLine("All backup, cleanup, update, profiles, processor affinity, history, process recovery, file-scan privacy, and NVIDIA DRS layout checks passed.");
 }
 finally
 {
@@ -235,6 +273,21 @@ static void Assert(bool condition, string message)
     {
         throw new InvalidOperationException(message);
     }
+}
+
+static void AssertThrows<TException>(Action action, string message)
+    where TException : Exception
+{
+    try
+    {
+        action();
+    }
+    catch (TException)
+    {
+        return;
+    }
+
+    throw new InvalidOperationException(message);
 }
 
 static async Task AssertThrowsAsync<TException>(Func<Task> action, string message)
