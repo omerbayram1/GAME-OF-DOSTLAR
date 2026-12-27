@@ -68,7 +68,7 @@ public static class UpdateArchive
             await using var source = entry.Open();
             await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true);
             await source.CopyToAsync(output, cancellationToken);
-            if (string.Equals(entry.Name, "GameLoopPerformance.exe", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(relativePath, "GameLoopPerformance.exe", StringComparison.OrdinalIgnoreCase))
             {
                 hasExecutable = true;
             }

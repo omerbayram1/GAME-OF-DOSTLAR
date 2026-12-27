@@ -1,0 +1,47 @@
+name: Windows checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build application
+        run: dotnet build src/GameLoopPerformance/GameLoopPerformance.csproj -c Release
+
+      - name: Run checks
+        run: dotnet run --project tests/GameLoopPerformance.Core.Tests/GameLoopPerformance.Core.Tests.csproj -c Release
+
+      - name: Publish Windows package
+        run: dotnet publish src/GameLoopPerformance/GameLoopPerformance.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o publish
+
+      - name: Check packaged GLSuite files
+        shell: pwsh
+        run: |
+          $required = @(
+            "GameLoopPerformance.exe",
+            "Setup-GLSuite.ps1",
+            "GLSuite/GLPerfomanceSuite.Guard.exe",
+            "GLSuite/GLPerfomanceSuite.FrameGen.exe",
+            "GLSuite/GLPerfomanceSuite.Core.dll",
+            "GLSuite/LibreHardwareMonitorLib.dll"
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path -LiteralPath (Join-Path "publish" $file) -PathType Leaf)) {
+              throw "Missing publish file: $file"
+            }
+          }
