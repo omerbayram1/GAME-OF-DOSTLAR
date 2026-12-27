@@ -169,7 +169,35 @@ try
         "Invalid priority recovery data must not be silently discarded.");
     Assert(File.Exists(priorityState), "Invalid priority recovery data must be retained for investigation.");
 
-    Console.WriteLine("All backup, cleanup, update, process recovery, file-scan privacy, and NVIDIA DRS layout tests passed.");
+    var profileState = Path.Combine(temporaryRoot, "launch-profiles.json");
+    var profileStore = new LaunchProfileStore(profileState);
+    var profile = new LaunchProfile(
+        "PUBG Dengeli",
+        Guid.Parse("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"),
+        2,
+        1920,
+        1440,
+        320,
+        true,
+        0,
+        unchecked((int)0x60925292),
+        true,
+        @"C:\Tencent\GameLoop\GameLoop.exe",
+        null);
+    profileStore.Save([profile]);
+    Assert(profileStore.Load().Count == 1 && profileStore.Load()[0].Name == "PUBG Dengeli",
+        "Named launch profiles should persist and reload.");
+
+    var historyState = Path.Combine(temporaryRoot, "performance-history.json");
+    var historyStore = new PerformanceHistoryStore(historyState, maximumPoints: 2);
+    historyStore.Append(new PerformanceHistoryPoint(DateTimeOffset.UtcNow, 12.5, 1024, 4096));
+    historyStore.Append(new PerformanceHistoryPoint(DateTimeOffset.UtcNow, 25.0, 2048, 4096));
+    historyStore.Append(new PerformanceHistoryPoint(DateTimeOffset.UtcNow, 37.5, 3072, 4096));
+    Assert(historyStore.Load().Count == 2 &&
+           historyStore.Load()[1].CpuPercent == 37.5,
+        "Performance history should remain bounded and retain the newest samples.");
+
+    Console.WriteLine("All backup, cleanup, update, profiles, history, process recovery, file-scan privacy, and NVIDIA DRS layout tests passed.");
 }
 finally
 {

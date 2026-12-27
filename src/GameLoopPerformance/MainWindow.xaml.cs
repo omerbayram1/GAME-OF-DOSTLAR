@@ -17,6 +17,8 @@ public partial class MainWindow : Window
     private readonly UpdateService _updateService = new();
     private readonly GraphicsProcessPriorityService _priorityService = new();
     private readonly GameFileScanService _gameFileScanService = new();
+    private readonly LaunchProfileStore _launchProfileStore = LaunchProfileStore.CreateDefault();
+    private readonly PerformanceHistoryStore _performanceHistoryStore = PerformanceHistoryStore.CreateDefault();
     private readonly DispatcherTimer _metricsTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _priorityTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly string _gameShortcutStatePath = Path.Combine(
@@ -25,6 +27,9 @@ public partial class MainWindow : Window
     private readonly string _gameFileScanReportPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "GameLoopPerformance", "game-file-scan-report.json");
+    private readonly string _appearanceStatePath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "GameLoopPerformance", "appearance.txt");
     private static readonly JsonSerializerOptions GameFileScanJsonOptions = new() { WriteIndented = true };
     private Task<string>? _priorityTask;
     private IReadOnlyCollection<string> _priorityExecutables = [];
@@ -53,6 +58,9 @@ public partial class MainWindow : Window
             GpuPreferenceOption.Available.First(static option => option.Value == 2);
         LoadGameShortcut();
         LoadEmulatorResolution();
+        LoadLaunchProfiles();
+        LoadAppearance();
+        RefreshPerformanceHistory();
         RefreshBackups();
         RestoreSettingsButton.IsEnabled = HasPendingSettings;
         _metricsTimer.Tick += (_, _) => UpdatePerformanceMetrics();
@@ -1055,6 +1063,226 @@ public partial class MainWindow : Window
         }
     }
 
+    private IReadOnlyList<LaunchProfile> _launchProfiles = [];
+
+    private void LoadLaunchProfiles()
+    {
+        try
+        {
+            _launchProfiles = _launchProfileStore.Load();
+            LaunchProfileComboBox.ItemsSource = _launchProfiles;
+            LaunchProfileComboBox.SelectedItem = _launchProfiles.FirstOrDefault();
+        }
+        catch (Exception exception)
+        {
+            ShowError("Başlatma profilleri yüklenemedi.", exception);
+        }
+    }
+
+    private void SaveLaunchProfileButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (PowerPlanComboBox.SelectedItem is not PowerPlan plan ||
+                GpuPreferenceComboBox.SelectedItem is not GpuPreferenceOption gpu ||
+                NvidiaTextureQualityComboBox.SelectedItem is not NvidiaProfileOption texture ||
+                NvidiaVSyncComboBox.SelectedItem is not NvidiaProfileOption vsync)
+            {
+                throw new InvalidOperationException("Önce güç planı, GPU ve NVIDIA seçimlerini tamamla.");
+            }
+
+            var name = LaunchProfileNameTextBox.Text.Trim();
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                throw new ArgumentException("Profil adı boş olamaz.");
+            }
+
+            var profile = new LaunchProfile(
+                name,
+                plan.Id,
+                gpu.Value,
+                ParseResolutionInput(ResolutionWidthTextBox.Text, 640, 7680, "Genişlik"),
+                ParseResolutionInput(ResolutionHeightTextBox.Text, 480, 4320, "Yükseklik"),
+                ParseResolutionInput(ResolutionDpiTextBox.Text, 100, 1000, "DPI"),
+                NvidiaProfileCheckBox.IsChecked == true,
+                unchecked((int)texture.Value),
+                unchecked((int)vsync.Value),
+                HighPriorityCheckBox.IsChecked == true,
+                LaunchPathComboBox.SelectedItem as string,
+                _gameShortcutPath);
+
+            var updated = _launchProfiles
+                .Where(existing => !string.Equals(existing.Name, name, StringComparison.OrdinalIgnoreCase))
+                .Append(profile)
+                .OrderBy(existing => existing.Name, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+            _launchProfileStore.Save(updated);
+            _launchProfiles = updated;
+            LaunchProfileComboBox.ItemsSource = _launchProfiles;
+            LaunchProfileComboBox.SelectedItem = profile;
+            LaunchProfilePreviewText.Text = $"Profil kaydedildi: {name}";
+            StatusText.Text = $"Başlatma profili kaydedildi: {name}";
+        }
+        catch (Exception exception)
+        {
+            ShowError("Başlatma profili kaydedilemedi.", exception);
+        }
+    }
+
+    private void DeleteLaunchProfileButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (LaunchProfileComboBox.SelectedItem is not LaunchProfile selected)
+        {
+            return;
+        }
+
+        if (MessageBox.Show(
+                $"\"{selected.Name}\" profili silinsin mi?",
+                "Profil sil",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        var updated = _launchProfiles
+            .Where(profile => !string.Equals(profile.Name, selected.Name, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        _launchProfileStore.Save(updated);
+        _launchProfiles = updated;
+        LaunchProfileComboBox.ItemsSource = _launchProfiles;
+        LaunchProfileComboBox.SelectedItem = _launchProfiles.FirstOrDefault();
+        StatusText.Text = $"Başlatma profili silindi: {selected.Name}";
+    }
+
+    private void LaunchProfileComboBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (LaunchProfileComboBox.SelectedItem is not LaunchProfile profile)
+        {
+            return;
+        }
+
+        LaunchProfileNameTextBox.Text = profile.Name;
+        ResolutionWidthTextBox.Text = profile.ResolutionWidth.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        ResolutionHeightTextBox.Text = profile.ResolutionHeight.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        ResolutionDpiTextBox.Text = profile.ResolutionDpi.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        GpuPreferenceComboBox.SelectedItem = GpuPreferenceOption.Available.FirstOrDefault(option => option.Value == profile.GpuPreference);
+        NvidiaProfileCheckBox.IsChecked = profile.NvidiaEnabled;
+        NvidiaTextureQualityComboBox.SelectedItem = NvidiaProfileService.TextureQualityOptions
+            .FirstOrDefault(option => unchecked((int)option.Value) == profile.NvidiaTextureQuality);
+        NvidiaVSyncComboBox.SelectedItem = NvidiaProfileService.VSyncOptions
+            .FirstOrDefault(option => unchecked((int)option.Value) == profile.NvidiaVSync);
+        HighPriorityCheckBox.IsChecked = profile.HighPriority;
+        if (!string.IsNullOrWhiteSpace(profile.LaunchPath) && LaunchPathComboBox.ItemsSource is IReadOnlyList<string>)
+        {
+            LaunchPathComboBox.SelectedItem = profile.LaunchPath;
+        }
+        if (!string.IsNullOrWhiteSpace(profile.ShortcutPath))
+        {
+            _gameShortcutPath = profile.ShortcutPath;
+            UpdateGameShortcutDisplay();
+        }
+        if (PowerPlanComboBox.ItemsSource is IReadOnlyList<PowerPlan> plans)
+        {
+            PowerPlanComboBox.SelectedItem = plans.FirstOrDefault(plan => plan.Id == profile.PowerPlanId);
+        }
+        LaunchProfilePreviewText.Text =
+            $"{profile.Name}: {profile.ResolutionWidth} x {profile.ResolutionHeight} · {profile.ResolutionDpi} DPI · " +
+            $"GPU {profile.GpuPreference} · NVIDIA {(profile.NvidiaEnabled ? "açık" : "kapalı")} · " +
+            $"yüksek öncelik {(profile.HighPriority ? "açık" : "kapalı")}";
+    }
+
+    private void LoadAppearance()
+    {
+        try
+        {
+            if (!File.Exists(_appearanceStatePath))
+            {
+                ApplyTheme("ember");
+                CompactModeCheckBox.IsChecked = false;
+                return;
+            }
+
+            var parts = File.ReadAllText(_appearanceStatePath).Split('|');
+            ApplyTheme(parts.FirstOrDefault() ?? "ember");
+            CompactModeCheckBox.IsChecked = parts.Length > 1 && parts[1] == "compact";
+        }
+        catch (Exception exception)
+        {
+            ShowError("Arayüz görünümü yüklenemedi.", exception);
+        }
+    }
+
+    private void SaveAppearance()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_appearanceStatePath)!);
+        var theme = (ThemeComboBox.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag?.ToString() ?? "ember";
+        var compact = CompactModeCheckBox.IsChecked == true ? "compact" : "standard";
+        File.WriteAllText(_appearanceStatePath, $"{theme}|{compact}");
+    }
+
+    private void ThemeComboBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (ThemeComboBox.SelectedItem is not System.Windows.Controls.ComboBoxItem item)
+        {
+            return;
+        }
+
+        ApplyTheme(item.Tag?.ToString() ?? "ember");
+        SaveAppearance();
+    }
+
+    private void CompactModeCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        var compact = CompactModeCheckBox.IsChecked == true;
+        SidebarBorder.Width = compact ? 170 : double.NaN;
+        SaveAppearance();
+    }
+
+    private void ApplyTheme(string theme)
+    {
+        var (background, sidebar, accent) = theme switch
+        {
+            "navy" => ("#08111F", "#101C2D", "#70A7FF"),
+            "ocean" => ("#071A1C", "#0E292B", "#63D2C4"),
+            _ => ("#180909", "#351313", "#FF7852")
+        };
+        Background = new System.Windows.Media.SolidColorBrush(
+            (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(background));
+        SidebarBorder.Background = new System.Windows.Media.SolidColorBrush(
+            (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(sidebar));
+        if (Resources["AccentBrush"] is System.Windows.Media.SolidColorBrush accentBrush)
+        {
+            accentBrush.Color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(accent);
+        }
+
+        foreach (var item in ThemeComboBox.Items.OfType<System.Windows.Controls.ComboBoxItem>())
+        {
+            if (string.Equals(item.Tag?.ToString(), theme, StringComparison.OrdinalIgnoreCase))
+            {
+                ThemeComboBox.SelectedItem = item;
+                break;
+            }
+        }
+    }
+
+    public sealed record PerformanceHistoryRow(
+        DateTimeOffset RecordedAt,
+        string CpuText,
+        string MemoryText);
+
+    private void RefreshPerformanceHistory()
+    {
+        var points = _performanceHistoryStore.Load();
+        PerformanceHistoryGrid.ItemsSource = points
+            .Select(static point => new PerformanceHistoryRow(
+                point.RecordedAt,
+                point.CpuPercent is double cpu ? $"{cpu:0}%" : "Ölçülüyor...",
+                $"{FormatBytes(point.MemoryUsedBytes)} / {FormatBytes(point.MemoryTotalBytes)}"))
+            .Reverse()
+            .ToList();
+    }
+
     private async Task LoadPowerPlansAsync()
     {
         try
@@ -1109,6 +1337,12 @@ public partial class MainWindow : Window
                 : "Ölçülüyor...";
             MemoryUsageText.Text =
                 $"{FormatBytes(snapshot.MemoryUsedBytes)} / {FormatBytes(snapshot.MemoryTotalBytes)} ({snapshot.MemoryPercent:0}%)";
+            _performanceHistoryStore.Append(new PerformanceHistoryPoint(
+                DateTimeOffset.Now,
+                snapshot.CpuPercent,
+                (ulong)snapshot.MemoryUsedBytes,
+                (ulong)snapshot.MemoryTotalBytes));
+            RefreshPerformanceHistory();
             if (++_statusTicks >= 5)
             {
                 _statusTicks = 0;

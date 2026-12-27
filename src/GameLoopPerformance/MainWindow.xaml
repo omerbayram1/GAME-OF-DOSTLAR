@@ -134,6 +134,12 @@
                                Foreground="{StaticResource AccentBrush}"/>
                 </Border>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ComboBox x:Name="ThemeComboBox" Width="118" Height="34" Margin="0,0,8,0"
+                              SelectionChanged="ThemeComboBox_SelectionChanged">
+                        <ComboBoxItem Content="Alev kırmızı" Tag="ember"/>
+                        <ComboBoxItem Content="Gece mavisi" Tag="navy"/>
+                        <ComboBoxItem Content="Okyanus" Tag="ocean"/>
+                    </ComboBox>
                     <Button x:Name="UpdateButton" Content="Güncellemeyi denetle" Click="UpdateButton_Click" Margin="0,0,8,0"/>
                     <Button x:Name="CleanTempButton" Content="Geçici dosyaları temizle" Click="CleanTempButton_Click" Margin="0,0,8,0"/>
                     <Button Content="Sistem izleyici" Tag="1" Click="NavigateButton_Click"/>
@@ -146,7 +152,7 @@
                 <ColumnDefinition Width="205"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
-            <Border Background="#351313" BorderBrush="#653029" BorderThickness="0,0,1,0">
+            <Border x:Name="SidebarBorder" Background="#351313" BorderBrush="#653029" BorderThickness="0,0,1,0">
                 <DockPanel Margin="12,18">
                     <StackPanel DockPanel.Dock="Bottom">
                         <TextBlock Text="GAMELOOP" Foreground="{StaticResource AccentBrush}" FontSize="11" FontWeight="Bold"/>
@@ -225,6 +231,16 @@
                                         </StackPanel>
                                     </Border>
                                 </UniformGrid>
+                                <TextBlock Text="Performans geçmişi" FontSize="16" FontWeight="SemiBold" Margin="0,26,0,12"/>
+                                <Border Background="#381515" BorderBrush="#79372C" BorderThickness="1" CornerRadius="9" Padding="12" MaxWidth="700" HorizontalAlignment="Left">
+                                    <DataGrid x:Name="PerformanceHistoryGrid" Height="180" Width="676">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Zaman" Binding="{Binding RecordedAt, StringFormat={}{0:yyyy-MM-dd HH:mm:ss}}" Width="190"/>
+                                            <DataGridTextColumn Header="CPU" Binding="{Binding CpuText}" Width="120"/>
+                                            <DataGridTextColumn Header="Bellek" Binding="{Binding MemoryText}" Width="*"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </Border>
                             </StackPanel>
                         </ScrollViewer>
                     </TabItem>
@@ -234,6 +250,30 @@
                                 <TextBlock Text="Ekran ve Performans" FontSize="28" FontWeight="Bold"/>
                                 <TextBlock Text="Windows güç planını ve GameLoop için GPU tercihini seç."
                                            Foreground="{StaticResource MutedBrush}" Margin="0,6,0,24"/>
+                                <Border Background="#381515" BorderBrush="#79372C" BorderThickness="1" CornerRadius="9" Padding="18" Margin="0,0,0,16">
+                                    <StackPanel>
+                                        <TextBlock Text="Başlatma profilleri" FontSize="18" FontWeight="SemiBold"/>
+                                        <TextBlock Text="Sık kullanılan güç planı, GPU, çözünürlük ve NVIDIA seçimlerini kaydet."
+                                                   Foreground="{StaticResource MutedBrush}" Margin="0,6,0,12"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox x:Name="LaunchProfileComboBox" DisplayMemberPath="Name" SelectionChanged="LaunchProfileComboBox_SelectionChanged"/>
+                                            <TextBox x:Name="LaunchProfileNameTextBox" Grid.Column="1" Width="220" Margin="8,0,0,0" Padding="8"
+                                                     Text="Yeni profil"/>
+                                        </Grid>
+                                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                            <Button Content="Kaydet" Click="SaveLaunchProfileButton_Click" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0"/>
+                                            <Button Content="Sil" Click="DeleteLaunchProfileButton_Click" Margin="0,0,8,0"/>
+                                            <CheckBox x:Name="CompactModeCheckBox" Content="Kompakt görünüm" Foreground="#FFF1EB"
+                                                      Checked="CompactModeCheckBox_Changed" Unchecked="CompactModeCheckBox_Changed"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="LaunchProfilePreviewText" Text="Profil seçilmedi."
+                                                   Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                                    </StackPanel>
+                                </Border>
                                 <Border Background="#381515" BorderBrush="#79372C" BorderThickness="1" CornerRadius="9" Padding="22">
                                     <StackPanel>
                                         <TextBlock x:Name="CurrentPowerPlanText" Text="Etkin güç planı: okunuyor..."

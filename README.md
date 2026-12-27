@@ -5,6 +5,9 @@ A Windows WPF utility for monitoring system load, inspecting GameLoop-related se
 ## Features
 
 - Flame-red dark dashboard with navigation for performance, inventory and user settings backups.
+- Named launch profiles persist power-plan, GPU preference, resolution, NVIDIA DRS, high-priority and launch-path selections for quick reuse.
+- Appearance settings support ember, navy and ocean themes plus a compact navigation layout.
+- The home dashboard keeps a local, bounded CPU and memory history for the latest samples.
 - Shows live system CPU and memory usage.
 - On first launch, scans all known GameLoop install, user-data and temporary directories for file metadata, configuration/save-file candidates, GameLoop executable version resources, and the largest files. It does not open configuration/save contents, skips reparse points, excludes the shared Tencent beacon/androws telemetry directory, and limits scans to three minutes/one million files. The local JSON report contains root-relative paths and can be exported for the user to review and manually share; the app does not upload scan data.
 - Inventories the GameLoop paths, shortcuts, registry keys, service, firewall application paths, installed GameLoop executables, GPU preferences, Vulkan/OpenGL loader files, display adapters, and the current hardware-accelerated GPU scheduling value.
