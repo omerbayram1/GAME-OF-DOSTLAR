@@ -50,6 +50,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        var appVersion = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
+        AppVersionText.Text = $"v{appVersion?.Major ?? 0}.{appVersion?.Minor ?? 0}.{appVersion?.Build ?? 0}";
         GpuPreferenceComboBox.ItemsSource = GpuPreferenceOption.Available;
         EmulatorResolutionComboBox.ItemsSource = EmulatorResolutionOption.Available;
         EmulatorResolutionComboBox.SelectedItem =
@@ -122,10 +124,10 @@ public partial class MainWindow : Window
                 ControlsNav.IsChecked = true;
                 break;
             case 5:
-                FileScanNav.IsChecked = true;
+                RecordingNav.IsChecked = true;
                 break;
             case 6:
-                RecordingNav.IsChecked = true;
+                FileScanNav.IsChecked = true;
                 break;
         }
     }

@@ -124,7 +124,13 @@
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="GameLoop Performance" FontSize="18" FontWeight="Bold"/>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="GameLoop Performance" FontSize="18" FontWeight="Bold"/>
+                            <Border Background="#6A241A" CornerRadius="5" Margin="8,2,0,2" Padding="6,1">
+                                <TextBlock x:Name="AppVersionText" Text="v0.0.0" FontSize="11"
+                                           Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center"/>
+                            </Border>
+                        </StackPanel>
                         <TextBlock Text="GameLoop performans ve yedekleme merkezi" FontSize="11" Foreground="{StaticResource MutedBrush}"/>
                     </StackPanel>
                 </StackPanel>
@@ -172,9 +178,9 @@
                         <RadioButton x:Name="ControlsNav" Content="⌨   Klavye ve fare" Style="{StaticResource NavButton}"
                                      GroupName="Navigation" Tag="4" Click="NavigateButton_Click"/>
                         <RadioButton x:Name="FileScanNav" Content="▧   Oyun dosyası tarama" Style="{StaticResource NavButton}"
-                                     GroupName="Navigation" Tag="5" Click="NavigateButton_Click"/>
-                        <RadioButton x:Name="RecordingNav" Content="●   Ekran kaydı" Style="{StaticResource NavButton}"
                                      GroupName="Navigation" Tag="6" Click="NavigateButton_Click"/>
+                        <RadioButton x:Name="RecordingNav" Content="●   Ekran kaydı" Style="{StaticResource NavButton}"
+                                     GroupName="Navigation" Tag="5" Click="NavigateButton_Click"/>
                     </StackPanel>
                 </DockPanel>
             </Border>
