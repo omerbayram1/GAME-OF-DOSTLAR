@@ -1474,6 +1474,36 @@ public partial class MainWindow : Window
         }
     }
 
+    private void LaunchGlSuiteButton_Click(object sender, RoutedEventArgs e)
+    {
+        var installDirectory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            "GL Performance Suite");
+        var executablePath = Path.Combine(installDirectory, "GLPerfomanceSuite.exe");
+        if (!File.Exists(executablePath))
+        {
+            ShowError(
+                "GL Performance Suite kurulu değil; önce GLSuite bileşenlerini kur.",
+                new FileNotFoundException("GLPerfomanceSuite.exe kurulum klasöründe yok.", executablePath));
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = executablePath,
+                WorkingDirectory = installDirectory,
+                UseShellExecute = true
+            })?.Dispose();
+            StatusText.Text = "GL Performance Suite başlatıldı.";
+        }
+        catch (Exception exception)
+        {
+            ShowError("GL Performance Suite başlatılamadı.", exception);
+        }
+    }
+
     private void StartRecordingButton_Click(object sender, RoutedEventArgs e)
     {
         if (RecordingTargetComboBox.SelectedItem is not RecordingTarget target ||

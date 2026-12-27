@@ -28,6 +28,10 @@
              Link="GLSuite\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\*.dll;..\..\*.exe;..\..\*.json;..\..\*.txt;..\..\*.integrity;..\..\*.zip"
+             Link="GLSuiteUpload\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Setup-GLSuite.ps1"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />

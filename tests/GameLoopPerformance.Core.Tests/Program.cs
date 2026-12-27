@@ -160,6 +160,20 @@ try
         () => UpdateArchive.ExtractVerifiedAsync(unsafeArchive, unsafeHash, Path.Combine(temporaryRoot, "unsafe.exe")),
         "Update archives must reject path traversal entries.");
 
+    var nestedExecutableArchive = Path.Combine(temporaryRoot, "nested-executable.zip");
+    using (var zip = System.IO.Compression.ZipFile.Open(nestedExecutableArchive, System.IO.Compression.ZipArchiveMode.Create))
+    using (var writer = new StreamWriter(zip.CreateEntry("nested/GameLoopPerformance.exe").Open()))
+    {
+        await writer.WriteAsync("application");
+    }
+
+    var nestedExecutableHash = Convert.ToHexString(
+        System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(nestedExecutableArchive)));
+    await AssertThrowsAsync<InvalidDataException>(
+        () => UpdateArchive.ExtractVerifiedAsync(
+            nestedExecutableArchive, nestedExecutableHash, Path.Combine(temporaryRoot, "nested-package")),
+        "Update archives must contain the application executable at the package root.");
+
     var priorityState = Path.Combine(temporaryRoot, "priority-state.json");
     var priorityService = new GraphicsProcessPriorityService(priorityState);
     using (var current = System.Diagnostics.Process.GetCurrentProcess())

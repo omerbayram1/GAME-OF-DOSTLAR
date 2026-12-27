@@ -1,0 +1,74 @@
+name: Windows checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build application
+        run: dotnet build src/GameLoopPerformance/GameLoopPerformance.csproj -c Release
+
+      - name: Run checks
+        run: dotnet run --project tests/GameLoopPerformance.Core.Tests/GameLoopPerformance.Core.Tests.csproj -c Release
+
+      - name: Publish Windows package
+        run: dotnet publish src/GameLoopPerformance/GameLoopPerformance.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o publish
+
+      - name: Check packaged GLSuite files
+        shell: pwsh
+        run: |
+          $required = @(
+            "GameLoopPerformance.exe",
+            "Setup-GLSuite.ps1",
+            "GLSuiteUpload/GLPerfomanceSuite.exe",
+            "GLSuiteUpload/GLPerfomanceSuite.deps.json",
+            "GLSuiteUpload/GLPerfomanceSuite.runtimeconfig.json",
+            "GLSuiteUpload/PresentMon.exe",
+            "GLSuiteUpload/PawnIO_setup.exe",
+            "GLSuite/GLPerfomanceSuite.Guard.exe",
+            "GLSuite/GLPerfomanceSuite.FrameGen.exe",
+            "GLSuite/GLPerfomanceSuite.Core.dll",
+            "GLSuite/LibreHardwareMonitorLib.dll"
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path -LiteralPath (Join-Path "publish" $file) -PathType Leaf)) {
+              throw "Missing publish file: $file"
+            }
+          }
+
+          $uploadedFiles = @()
+          foreach ($pattern in @("*.dll", "*.exe", "*.json", "*.integrity", "*.txt", "*.zip")) {
+            $uploadedFiles += Get-ChildItem -File -Path . -Filter $pattern
+          }
+          foreach ($file in $uploadedFiles) {
+            $publishedPath = Join-Path "publish/GLSuiteUpload" $file.Name
+            if (-not (Test-Path -LiteralPath $publishedPath -PathType Leaf)) {
+              throw "Uploaded asset missing from publish: $($file.Name)"
+            }
+
+            $sourceHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+            $publishedHash = (Get-FileHash -LiteralPath $publishedPath -Algorithm SHA256).Hash
+            if ($sourceHash -ne $publishedHash) {
+              throw "Uploaded asset changed during publish: $($file.Name)"
+            }
+          }
+
+          & pwsh -NoProfile -File "publish/Setup-GLSuite.ps1" -ValidateOnly
+          if ($LASTEXITCODE -ne 0) {
+            throw "GLSuite dependency preflight failed."
+          }
