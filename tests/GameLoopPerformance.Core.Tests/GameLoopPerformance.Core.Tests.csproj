@@ -7,6 +7,12 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\GameLoopPerformance.Core\GameLoopPerformance.Core.csproj" />
+    <Reference Include="GLPerfomanceSuite.Core">
+      <HintPath>..\..\GLPerfomanceSuite.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="GLPerfomanceSuite.Contracts">
+      <HintPath>..\..\GLPerfomanceSuite.Contracts.dll</HintPath>
+    </Reference>
     <Compile Include="..\..\src\GameLoopPerformance\GraphicsProcessPriorityService.cs" Link="GraphicsProcessPriorityService.cs" />
     <Compile Include="..\..\src\GameLoopPerformance\NvidiaProfileService.cs" Link="NvidiaProfileService.cs" />
     <Compile Include="..\..\src\GameLoopPerformance\GameFileScanService.cs" Link="GameFileScanService.cs" />

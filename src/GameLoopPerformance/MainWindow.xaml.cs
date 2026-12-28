@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private readonly LaunchProfileStore _launchProfileStore = LaunchProfileStore.CreateDefault();
     private readonly PerformanceHistoryStore _performanceHistoryStore = PerformanceHistoryStore.CreateDefault();
     private readonly ScreenRecordingService _screenRecordingService = new();
+    private readonly GlsuiteIntegrationService _glsuiteService = new();
     private readonly DispatcherTimer _metricsTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _priorityTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly string _gameShortcutStatePath = Path.Combine(
@@ -71,6 +72,20 @@ public partial class MainWindow : Window
         ProcessorCountComboBox.SelectedIndex = 0;
         GpuPreferenceComboBox.SelectedItem =
             GpuPreferenceOption.Available.First(static option => option.Value == 2);
+        MatchFpsComboBox.ItemsSource = Enum.GetValues<GLPerfomanceSuite.Core.PubgFramePreset>();
+        LobbyFpsComboBox.ItemsSource = Enum.GetValues<GLPerfomanceSuite.Core.PubgFramePreset>();
+        MatchQualityComboBox.ItemsSource = Enum.GetValues<GLPerfomanceSuite.Core.PubgVideoQuality>();
+        LobbyQualityComboBox.ItemsSource = Enum.GetValues<GLPerfomanceSuite.Core.PubgVideoQuality>();
+        MatchFpsComboBox.SelectedItem = GLPerfomanceSuite.Core.PubgFramePreset.Extreme;
+        LobbyFpsComboBox.SelectedItem = GLPerfomanceSuite.Core.PubgFramePreset.Ultra;
+        MatchQualityComboBox.SelectedItem = GLPerfomanceSuite.Core.PubgVideoQuality.Hdr;
+        LobbyQualityComboBox.SelectedItem = GLPerfomanceSuite.Core.PubgVideoQuality.Smooth;
+        DisplayFpsComboBox.ItemsSource = new[] { 30, 40, 60, 90, 120, 144, 240 };
+        DisplayFpsComboBox.SelectedItem = 60;
+        FrameGenerationModeComboBox.ItemsSource =
+            Enum.GetValues<GLPerfomanceSuite.Core.GameLoopFrameGenMode>();
+        FrameGenerationModeComboBox.SelectedItem =
+            GLPerfomanceSuite.Core.GameLoopFrameGenMode.Adaptive;
         RecordingQualityComboBox.ItemsSource = ScreenRecordingService.Qualities;
         RecordingQualityComboBox.SelectedItem = ScreenRecordingService.Qualities[1];
         RefreshRecordingTargets();
@@ -309,6 +324,7 @@ public partial class MainWindow : Window
         }
 
         await LoadPowerPlansAsync();
+        await LoadGlsuiteStatusAsync();
         LoadLaunchPaths();
         SetBusy(false);
         await ScanAsync();
@@ -316,6 +332,47 @@ public partial class MainWindow : Window
         _metricsTimer.Start();
         await CheckForUpdatesAsync(showUpToDate: false);
         await LoadOrScanGameFilesAsync();
+    }
+
+    private async Task LoadGlsuiteStatusAsync()
+    {
+        try
+        {
+            await Task.Run(() =>
+            {
+                var mode = _glsuiteService.ReadRendererMode();
+                var frame = _glsuiteService.ReadFrameGeneration();
+                var temperatures = _glsuiteService.ReadTemperatures();
+                Dispatcher.BeginInvoke(() =>
+                {
+                    RendererModeStatusText.Text = $"Kayıtlı işleme modu: {mode}.";
+                    var selected = RendererModeComboBox.Items
+                        .OfType<System.Windows.Controls.ComboBoxItem>()
+                        .FirstOrDefault(item => item.Content?.ToString() == mode);
+                    if (selected is not null)
+                        RendererModeComboBox.SelectedItem = selected;
+
+                    FrameGenerationCheckBox.IsChecked = frame.On;
+                    if (frame.Mode is GLPerfomanceSuite.Core.GameLoopFrameGenMode frameMode)
+                        FrameGenerationModeComboBox.SelectedItem = frameMode;
+                    FrameGenerationLowLatencyCheckBox.IsChecked = frame.LowLatency;
+                    FrameGenerationStatusText.Text =
+                        frame.On
+                            ? $"Aktif: {frame.Mode}, düşük gecikme {(frame.LowLatency ? "açık" : "kapalı")}."
+                            : "Kapalı.";
+
+                    if (temperatures.Cpu is double cpu)
+                        StatusText.Text = $"CPU sıcaklığı: {cpu:F1} °C.";
+                    else if (!string.IsNullOrWhiteSpace(temperatures.Reason))
+                        StatusText.Text = $"CPU sıcaklığı okunamadı: {temperatures.Reason}";
+                });
+            });
+        }
+        catch (Exception exception)
+        {
+            RendererModeStatusText.Text = $"İşleme modu okunamadı: {exception.Message}";
+            FrameGenerationStatusText.Text = $"Frame Generation okunamadı: {exception.Message}";
+        }
     }
 
     private async void LaunchGameButton_Click(object sender, RoutedEventArgs e) => await LaunchAsync(directGame: false);
@@ -426,6 +483,13 @@ public partial class MainWindow : Window
             _optimizationService.ApplyWindowsGameMode();
             _optimizationService.ApplyGpuPreference(executables, gpuPreference.Value);
             _optimizationService.ApplyEmulatorResolution(resolutionWidth, resolutionHeight, resolutionDpi);
+            var displayFps = DisplayFpsComboBox.SelectedItem is int fps ? fps : 60;
+            var glsuiteDisplay = await Task.Run(() =>
+                _glsuiteService.ApplyDisplay(
+                    resolutionWidth,
+                    resolutionHeight,
+                    displayFps));
+            StatusText.Text = $"GLSuite görüntü ayarı doğrulandı: {glsuiteDisplay.Resolution}";
             if (NvidiaProfileCheckBox.IsChecked == true)
             {
                 var snapshots = _optimizationService.ApplyNvidiaProfileSettings(
@@ -607,6 +671,179 @@ public partial class MainWindow : Window
         catch (Exception exception) when (exception is UnauthorizedAccessException or System.Security.SecurityException or InvalidDataException)
         {
             EmulatorResolutionStatusText.Text = $"GameLoop çözünürlüğü okunamadı: {exception.Message}";
+        }
+    }
+
+    private void ResolutionPresetButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string tag })
+        {
+            return;
+        }
+
+        var option = EmulatorResolutionOption.Available.FirstOrDefault(
+            candidate => $"{candidate.Width}x{candidate.Height}" == tag);
+        if (option is not null)
+        {
+            EmulatorResolutionComboBox.SelectedItem = option;
+        }
+    }
+
+    private async void ReadGlSuiteDisplayButton_Click(object sender, RoutedEventArgs e)
+    {
+        ReadGlSuiteDisplayButton.IsEnabled = false;
+        try
+        {
+            var display = await Task.Run(() =>
+                GLPerfomanceSuite.Core.GameLoopPubgStore.OpenForCurrentUser().Read()
+                ?? throw new InvalidOperationException("GameLoop ayarları bulunamadı."));
+            GlSuiteDisplayStatusText.Text =
+                $"GameLoop: {display.ResolutionLabel} · FPS sınırı: {display.FrameRate}.";
+        }
+        catch (Exception exception)
+        {
+            GlSuiteDisplayStatusText.Text = $"GameLoop ayarları okunamadı: {exception.Message}";
+        }
+        finally
+        {
+            ReadGlSuiteDisplayButton.IsEnabled = true;
+        }
+    }
+
+    private async void ApplyPubgGraphicsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (MatchFpsComboBox.SelectedItem is not GLPerfomanceSuite.Core.PubgFramePreset matchFps ||
+            LobbyFpsComboBox.SelectedItem is not GLPerfomanceSuite.Core.PubgFramePreset lobbyFps ||
+            MatchQualityComboBox.SelectedItem is not GLPerfomanceSuite.Core.PubgVideoQuality matchQuality ||
+            LobbyQualityComboBox.SelectedItem is not GLPerfomanceSuite.Core.PubgVideoQuality lobbyQuality)
+        {
+            MessageBox.Show("Önce maç ve lobi FPS/grafik değerlerini seç.", "PUBG ön ayarı",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        if (!EnsureGameLoopStopped())
+            return;
+
+        if (MessageBox.Show(
+                "PUBG grafik ve FPS kayıtları GLSuite yedeğiyle değiştirilecek. Devam edilsin mi?",
+                "PUBG ön ayarı",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+
+        ApplyPubgGraphicsButton.IsEnabled = false;
+        try
+        {
+            await Task.Run(() => _glsuiteService.ApplyPubgGraphics(
+                matchFps, lobbyFps, matchQuality, lobbyQuality));
+            PubgGraphicsStatusText.Text =
+                $"Uygulandı ve doğrulandı: maç FPS {matchFps}, lobi FPS {lobbyFps}, " +
+                $"maç kalite {matchQuality}, lobi kalite {lobbyQuality}.";
+        }
+        catch (Exception exception)
+        {
+            PubgGraphicsStatusText.Text = $"PUBG ayarları uygulanamadı: {exception.Message}";
+            ShowError("PUBG ön ayarı uygulanamadı.", exception);
+        }
+        finally
+        {
+            ApplyPubgGraphicsButton.IsEnabled = true;
+        }
+    }
+
+    private async void ApplyFrameGenerationButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (FrameGenerationModeComboBox.SelectedItem is not GLPerfomanceSuite.Core.GameLoopFrameGenMode mode)
+            return;
+        if (!EnsureGameLoopStopped())
+            return;
+
+        if (MessageBox.Show(
+                "Frame Generation ayarı GameLoop kayıtlarında GLSuite yedeğiyle değiştirilecek. Devam edilsin mi?",
+                "Frame Generation",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+
+        ApplyFrameGenerationButton.IsEnabled = false;
+        try
+        {
+            await Task.Run(() => _glsuiteService.ApplyFrameGeneration(
+                FrameGenerationCheckBox.IsChecked == true,
+                mode,
+                FrameGenerationLowLatencyCheckBox.IsChecked == true,
+                50,
+                true,
+                true));
+            StatusText.Text = "Frame Generation ayarı GLSuite yedeğiyle uygulandı.";
+        }
+        catch (Exception exception)
+        {
+            ShowError("Frame Generation uygulanamadı.", exception);
+        }
+        finally
+        {
+            ApplyFrameGenerationButton.IsEnabled = true;
+        }
+    }
+
+    private async void ApplyRendererModeButton_Click(object sender, RoutedEventArgs e)
+    {
+        var selected = RendererModeComboBox.SelectedItem as System.Windows.Controls.ComboBoxItem;
+        var mode = selected?.Content?.ToString();
+        if (mode is not ("Oto" or "OpenGL" or "Vulkan"))
+            return;
+        if (!EnsureGameLoopStopped())
+            return;
+
+        if (MessageBox.Show(
+                $"{mode} işleme modu GameLoop kayıtlarına uygulanacak. Devam edilsin mi?",
+                "İşleme modu",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+
+        ApplyRendererModeButton.IsEnabled = false;
+        try
+        {
+            await Task.Run(() => _glsuiteService.ApplyRendererMode(mode));
+            StatusText.Text = $"{mode} işleme modu uygulandı.";
+        }
+        catch (Exception exception)
+        {
+            ShowError("İşleme modu uygulanamadı.", exception);
+        }
+        finally
+        {
+            ApplyRendererModeButton.IsEnabled = true;
+        }
+    }
+
+    private async void ReadPubgGraphicsButton_Click(object sender, RoutedEventArgs e)
+    {
+        ReadPubgGraphicsButton.IsEnabled = false;
+        try
+        {
+            var graphics = await Task.Run(() =>
+            {
+                var installation = GLPerfomanceSuite.Core.GameLoopDiscovery.Detect()
+                    ?? throw new InvalidOperationException("GameLoop kurulumu bulunamadı.");
+                return new GLPerfomanceSuite.Core.PubgGraphicsStore(installation).Read()
+                    ?? throw new InvalidOperationException("PUBG ayarları bulunamadı.");
+            });
+            PubgGraphicsStatusText.Text =
+                $"Maç grafik kodu: {graphics.MatchQuality} · Maç FPS kodu: {graphics.MatchFps} · " +
+                $"Lobi grafik kodu: {graphics.LobbyQuality} · Lobi FPS kodu: {graphics.LobbyFps} " +
+                "(bunlar FPS ölçümü değildir).";
+        }
+        catch (Exception exception)
+        {
+            PubgGraphicsStatusText.Text = $"PUBG ayarları okunamadı: {exception.Message}";
+        }
+        finally
+        {
+            ReadPubgGraphicsButton.IsEnabled = true;
         }
     }
 

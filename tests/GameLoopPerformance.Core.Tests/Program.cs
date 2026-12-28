@@ -16,6 +16,11 @@ Directory.CreateDirectory(Path.Combine(scanRoot, "nested"));
 
 try
 {
+    if (OperatingSystem.IsWindowsVersionAtLeast(7))
+    {
+        TestGlSuiteDisplayApi();
+    }
+
     Assert(ProcessorAffinityMask.Select(3, 0b10101010) == 0b00101010,
         "Processor selection should keep the requested number of available logical processors.");
     Assert(ProcessorAffinityMask.Select(1, 1UL << 63) == 1UL << 63,
@@ -265,6 +270,16 @@ finally
     {
         Directory.Delete(temporaryRoot, recursive: true);
     }
+}
+
+[System.Runtime.Versioning.SupportedOSPlatform("windows7.0")]
+static void TestGlSuiteDisplayApi()
+{
+    var size = new GLPerfomanceSuite.Core.GameLoopPixelSize(1920, 1080);
+    var display = GLPerfomanceSuite.Core.GameLoopPubgStore.ExactDisplay(size, 60);
+    Assert(display is not null && display.FrameRate == 60 &&
+           display.TargetResolution is { Width: 1920, Height: 1080 },
+        "The supplied GLSuite API should preserve the requested display dimensions and FPS.");
 }
 
 static void Assert(bool condition, string message)

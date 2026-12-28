@@ -7,11 +7,20 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>0.1.9</Version>
+    <Version>0.2.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\GameLoopPerformance.Core\GameLoopPerformance.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="GLPerfomanceSuite.Core">
+      <HintPath>..\..\GLPerfomanceSuite.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="GLPerfomanceSuite.Contracts">
+      <HintPath>..\..\GLPerfomanceSuite.Contracts.dll</HintPath>
+    </Reference>
   </ItemGroup>
 
   <ItemGroup>

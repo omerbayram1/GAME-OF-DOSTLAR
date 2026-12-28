@@ -6,6 +6,7 @@ A Windows WPF utility for monitoring system load, inspecting GameLoop-related se
 
 - Flame-red dark dashboard with navigation for performance, inventory and user settings backups.
 - Named launch profiles persist power-plan, GPU preference, resolution, NVIDIA DRS, high-priority and launch-path selections for quick reuse.
+- The display and graphics page now connects the supplied GLSuite Core APIs for renderer mode, Frame Generation, PUBG lobby/match FPS and quality, and resolution/FPS display writes. Changes require GameLoop to be stopped and create GLSuite snapshots under the local application backup folder. CPU temperature, renderer and frame generation reads are shown with explicit errors; real hardware validation remains required.
 - Appearance settings support ember, navy and ocean themes plus a compact navigation layout.
 - The home dashboard keeps a local, bounded CPU and memory history for the latest samples.
 - The recording page captures a selectable monitor or window to AVI/MJPEG, supports 720p/1080p/original quality and 15/30 FPS, and mixes adjustable system-audio and microphone levels.
