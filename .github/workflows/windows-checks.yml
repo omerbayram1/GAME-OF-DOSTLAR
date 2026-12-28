@@ -35,9 +35,7 @@ jobs:
           $required = @(
             "GameLoopPerformance.exe",
             "Setup-GLSuite.ps1",
-            "GLSuiteUpload/GLPerfomanceSuite.exe",
             "GLSuiteUpload/GLPerfomanceSuite.deps.json",
-            "GLSuiteUpload/GLPerfomanceSuite.runtimeconfig.json",
             "GLSuiteUpload/PresentMon.exe",
             "GLSuiteUpload/PawnIO_setup.exe",
             "GLPerfomanceSuite.Core.dll",
@@ -53,11 +51,30 @@ jobs:
             }
           }
 
+          foreach ($file in @(
+            "GLSuiteUpload/GLPerfomanceSuite.exe",
+            "GLSuiteUpload/GLPerfomanceSuite.dll",
+            "GLSuiteUpload/GLPerfomanceSuite.runtimeconfig.json"
+          )) {
+            if (Test-Path -LiteralPath (Join-Path "publish" $file)) {
+              throw "Separate GLSuite application must not be packaged: $file"
+            }
+          }
+
+          $excludedUploads = @(
+            "GLPerfomanceSuite.exe",
+            "GLPerfomanceSuite.dll",
+            "GLPerfomanceSuite.runtimeconfig.json"
+          )
           $uploadedFiles = @()
           foreach ($pattern in @("*.dll", "*.exe", "*.json", "*.integrity", "*.txt", "*.zip")) {
             $uploadedFiles += Get-ChildItem -File -Path . -Filter $pattern
           }
           foreach ($file in $uploadedFiles) {
+            if ($excludedUploads -contains $file.Name) {
+              continue
+            }
+
             $publishedPath = Join-Path "publish/GLSuiteUpload" $file.Name
             if (-not (Test-Path -LiteralPath $publishedPath -PathType Leaf)) {
               throw "Uploaded asset missing from publish: $($file.Name)"

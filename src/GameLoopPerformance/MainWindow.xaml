@@ -400,14 +400,12 @@
                                         <TextBlock x:Name="NvidiaProfileStatusText"
                                                    Text="Yalnızca mevcut GameLoop.exe, GameLoopVm.exe ve GLABoxHeadless.exe NVIDIA profilleri değiştirilir; yedeklenir ve kapatınca geri alınır."
                                                    Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
-                                        <TextBlock Text="GLSuite OpenGL/FrameGen bileşenleri"
+                                        <TextBlock Text="Birleşik GLSuite bileşenleri"
                                                    FontWeight="SemiBold" Margin="0,0,0,6"/>
-                                        <TextBlock Text="Kurulum, GLSuite'i Program Files altındaki gerekli konuma ve .NET runtime bağımlılıklarıyla kopyalar; yönetici izni ister."
+                                        <TextBlock Text="Bu uygulama kendi GameLoop Performance arayüzüyle çalışır. Yalnızca OpenGL/FrameGen yardımcı bileşenleri kurulur; ayrı GLSuite arayüzü pakete dahil değildir."
                                                    Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
                                         <Button x:Name="InstallGlSuiteButton" Content="GLSuite bileşenlerini kur"
                                                 Click="InstallGlSuiteButton_Click" HorizontalAlignment="Left" Margin="0,0,0,16"/>
-                                        <Button x:Name="LaunchGlSuiteButton" Content="GL Performance Suite'i başlat"
-                                                Click="LaunchGlSuiteButton_Click" HorizontalAlignment="Left" Margin="0,0,0,16"/>
                                         <CheckBox x:Name="FrameGenerationCheckBox" Content="Frame Generation"
                                                   Foreground="#FFF1EB" Margin="0,0,0,8"/>
                                         <ComboBox x:Name="FrameGenerationModeComboBox" Margin="0,0,0,8"/>

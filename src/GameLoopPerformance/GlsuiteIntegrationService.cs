@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Diagnostics;
 using GLCore = GLPerfomanceSuite.Core;
 using GLContracts = GLPerfomanceSuite.Contracts;
 
@@ -51,6 +52,7 @@ public sealed class GlsuiteIntegrationService
         GLCore.PubgVideoQuality matchQuality,
         GLCore.PubgVideoQuality lobbyQuality)
     {
+        EnsureNoSeparateGlsuiteRunning();
         var installation = GLCore.GameLoopDiscovery.Detect()
             ?? throw new InvalidOperationException("GameLoop kurulumu bulunamadı.");
         var store = new GLCore.PubgGraphicsStore(installation);
@@ -78,6 +80,7 @@ public sealed class GlsuiteIntegrationService
         bool pauseForRecording,
         bool matchDisplayRefresh)
     {
+        EnsureNoSeparateGlsuiteRunning();
         var store = GLCore.GameLoopPubgStore.OpenForCurrentUser();
         var settings = new GLCore.GameLoopFrameGeneration(
             mode,
@@ -120,6 +123,7 @@ public sealed class GlsuiteIntegrationService
 
     public void ApplyRendererMode(string mode)
     {
+        EnsureNoSeparateGlsuiteRunning();
         var installation = GLCore.GameLoopDiscovery.Detect()
             ?? throw new InvalidOperationException("GameLoop kurulumu bulunamadı.");
         var openGl = mode == "OpenGL";
@@ -129,6 +133,7 @@ public sealed class GlsuiteIntegrationService
 
     public GlsuiteDisplayState ApplyDisplay(int width, int height, int fps)
     {
+        EnsureNoSeparateGlsuiteRunning();
         var store = GLCore.GameLoopPubgStore.OpenForCurrentUser();
         var size = new GLCore.GameLoopPixelSize(width, height);
         var requested = GLCore.GameLoopPubgStore.ExactDisplay(size, fps);
@@ -192,5 +197,23 @@ public sealed class GlsuiteIntegrationService
             DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture));
         Directory.CreateDirectory(DatabaseDirectory);
         return DatabaseDirectory;
+    }
+
+    private static void EnsureNoSeparateGlsuiteRunning()
+    {
+        var processes = Process.GetProcessesByName("GLPerfomanceSuite");
+        try
+        {
+            if (processes.Length > 0)
+            {
+                throw new InvalidOperationException(
+                    "Ayrı GL Performance Suite açık. Çakışmayı önlemek için kapatıp birleşik uygulamadan tekrar deneyin.");
+            }
+        }
+        finally
+        {
+            foreach (var process in processes)
+                process.Dispose();
+        }
     }
 }
