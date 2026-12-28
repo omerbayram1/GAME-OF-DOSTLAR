@@ -40,6 +40,8 @@ jobs:
             "GLSuiteUpload/GLPerfomanceSuite.runtimeconfig.json",
             "GLSuiteUpload/PresentMon.exe",
             "GLSuiteUpload/PawnIO_setup.exe",
+            "GLPerfomanceSuite.Core.dll",
+            "GLPerfomanceSuite.Contracts.dll",
             "GLSuite/GLPerfomanceSuite.Guard.exe",
             "GLSuite/GLPerfomanceSuite.FrameGen.exe",
             "GLSuite/GLPerfomanceSuite.Core.dll",

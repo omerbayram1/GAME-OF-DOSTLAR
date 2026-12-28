@@ -15,6 +15,15 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Reference Include="GLPerfomanceSuite.Core">
+      <HintPath>..\..\GLPerfomanceSuite.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="GLPerfomanceSuite.Contracts">
+      <HintPath>..\..\GLPerfomanceSuite.Contracts.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="NAudio" Version="2.2.1" />
     <PackageReference Include="SharpAvi" Version="3.0.1" />
     <PackageReference Include="Vortice.D3DCompiler" Version="3.8.3" />

@@ -610,6 +610,69 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ResolutionPresetButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string tag })
+        {
+            return;
+        }
+
+        var option = EmulatorResolutionOption.Available.FirstOrDefault(
+            candidate => $"{candidate.Width}x{candidate.Height}" == tag);
+        if (option is not null)
+        {
+            EmulatorResolutionComboBox.SelectedItem = option;
+        }
+    }
+
+    private async void ReadGlSuiteDisplayButton_Click(object sender, RoutedEventArgs e)
+    {
+        ReadGlSuiteDisplayButton.IsEnabled = false;
+        try
+        {
+            var display = await Task.Run(() =>
+                GLPerfomanceSuite.Core.GameLoopPubgStore.OpenForCurrentUser().Read()
+                ?? throw new InvalidOperationException("GameLoop ayarları bulunamadı."));
+            GlSuiteDisplayStatusText.Text =
+                $"GameLoop: {display.ResolutionLabel} · FPS sınırı: {display.FrameRate}.";
+        }
+        catch (Exception exception)
+        {
+            GlSuiteDisplayStatusText.Text = $"GameLoop ayarları okunamadı: {exception.Message}";
+        }
+        finally
+        {
+            ReadGlSuiteDisplayButton.IsEnabled = true;
+        }
+    }
+
+    private async void ReadPubgGraphicsButton_Click(object sender, RoutedEventArgs e)
+    {
+        ReadPubgGraphicsButton.IsEnabled = false;
+        try
+        {
+            var graphics = await Task.Run(() =>
+            {
+                var installation = GLPerfomanceSuite.Core.GameLoopDiscovery.Detect()
+                    ?? throw new InvalidOperationException("GameLoop kurulumu bulunamadı.");
+                return new GLPerfomanceSuite.Core.PubgGraphicsStore(installation).Read()
+                    ?? throw new InvalidOperationException("PUBG ayarları bulunamadı.");
+            });
+            PubgGraphicsStatusText.Text =
+                $"Maç grafik kodu: {graphics.MatchQuality} · Maç FPS kodu: {graphics.MatchFps} · " +
+                $"Lobi grafik kodu: {graphics.LobbyQuality} · Lobi FPS kodu: {graphics.LobbyFps} " +
+                "(bunlar FPS ölçümü değildir).";
+        }
+        catch (Exception exception)
+        {
+            PubgGraphicsStatusText.Text = $"PUBG ayarları okunamadı: {exception.Message}";
+        }
+        finally
+        {
+            ReadPubgGraphicsButton.IsEnabled = true;
+        }
+    }
+
     private void EmulatorResolutionComboBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
         if (EmulatorResolutionComboBox.SelectedItem is not EmulatorResolutionOption option ||
