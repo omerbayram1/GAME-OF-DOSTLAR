@@ -14,8 +14,6 @@ $DependencyManifests = @(
     "GLSuite.OpenGLHost.deps.json"
 )
 $EntryPointFiles = @(
-    "GLPerfomanceSuite.exe",
-    "GLPerfomanceSuite.runtimeconfig.json",
     "GLSuite.Scaler.exe",
     "GLSuite.Scaler.runtimeconfig.json",
     "PresentMon.exe",
@@ -89,6 +87,11 @@ foreach ($manifest in $DependencyManifests) {
 
                 $name = [IO.Path]::GetFileName($asset.Name)
                 if ([string]::IsNullOrWhiteSpace($name) -or $name -eq "_._") {
+                    continue
+                }
+
+                if ($package.Name.StartsWith("GLPerfomanceSuite/") -and
+                    $name -eq "GLPerfomanceSuite.dll") {
                     continue
                 }
 
